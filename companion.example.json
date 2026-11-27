@@ -1,0 +1,5 @@
+{
+  "origin": "https://omnia.example.invalid",
+  "mode": "monitor",
+  "poll_seconds": 10
+}

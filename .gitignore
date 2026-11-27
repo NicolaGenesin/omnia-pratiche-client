@@ -1,0 +1,7 @@
+/dist/
+/omnia-step2.exe
+/companion.json
+/station.token
+/companion.jsonl*
+/companion.lock
+/HALT
