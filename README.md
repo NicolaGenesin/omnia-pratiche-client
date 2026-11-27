@@ -2,6 +2,8 @@
 
 A Windows x64 executable for outbound HTTPS station monitoring and an explicitly enabled **synthetic connectivity check**. The release ZIP contains one executable. No Go, Python, Node, Windows SSH, inbound port, service, or screenshot tool is required on the station. No Pratica/Buffetti actions, draft creation, submission, or Standby automation exist in this build.
 
+**Per ora il companion si avvia solo a mano.** Non registrare attività pianificate o servizi e non eseguire `windows/install-logon-task.ps1`. L'avvio automatico all'accensione o all'accesso a Windows resta disattivato fino alla verifica del comportamento e al via libera dell'operatore.
+
 ## Install and configure
 
 Use a signed-in, non-elevated Windows x64 desktop user on a supported Windows 10/11 version. Use a private, local directory owned by that user; do not allow other users to modify the executable, helper directory, configuration, or token. Download the Windows x64 ZIP only from this repository's official Releases page, then extract `omnia-step2.exe` to a stable path such as `%LOCALAPPDATA%\OmniaStep2\omnia-step2.exe`. The pilot build isn't signed; follow the organization's code-signing and application-control rules rather than bypassing them.
@@ -15,7 +17,6 @@ $exe = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2.exe'
 $config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
 & $exe -version
 & $exe -config $config -check  # checks locally; no VPS connection
-& $exe -config $config         # foreground; Ctrl+C stops
 ```
 
 ### Optional read-only UIA preflight
@@ -26,46 +27,43 @@ The companion is standalone for monitoring and synthetic work without UIA. It do
 
 Set `"mode": "synthetic"` explicitly with an authorized test endpoint and test station. Leave `agent_desktop` unset to test connectivity alone. Use a signed-in, unlocked Windows desktop, and issue one synthetic job on the test endpoint with `kind: "synthetic"` and `payload: {"scenario":"connectivity"}`. A successful run emits `started`, `preflight_ok`, `simulated`, `finished`, and then completes with `outcome: simulated`, `code: simulated`. The job does not touch any app or file associated with Pratica. `monitor` never claims a job; even if the helper works, it reports `pratica_unavailable` because Pratica has not been verified. A locked, disconnected or noninteractive session never claims, including in synthetic mode.
 
-Create a `HALT` file beside the configuration to stop claims and prevent new actions on a held lease; it still sends an unavailable heartbeat (reason `configuration`). A call already sent cannot be recalled. This local switch does not modify, disable or supersede server-side or host safety guards. For a full stop, stop the task or process. A missing heartbeat is not proof the PC is off.
+Create a `HALT` file beside the configuration to stop claims and prevent new actions on a held lease; it still sends an unavailable heartbeat (reason `configuration`). A call already sent cannot be recalled. This local switch does not modify, disable or supersede server-side or host safety guards. For a full stop, stop the process. A missing heartbeat is not proof the PC is off.
 
 Lease handling is serial. The companion renews before the short synthetic sequence, bounds each request by both its timeout and the lease deadline with a two-second margin, and stops on a stale response (409). After a failure on a known, non-stale lease it waits for expiry before another claim; it never retries an ambiguous job update. The station relies on the server to atomically gate claims and handle expiry/recovery if a claim response was lost. HTTP requests time out in four seconds; the poll backs off up to 60 seconds after failures. Keep station time synchronized.
 
-### Start at logon, update, or remove
+## Aprire il launcher v0.2.1 o successivo
 
-#### Importare una release dalla GUI (v0.2.1 o successiva)
+Sul **PC Windows dove gira il companion**, accedi con lo stesso utente che lo userà e apri **PowerShell** dal menu Start, senza privilegi di amministratore. Non serve cambiare cartella: il comando usa percorsi completi.
 
-1. Scarica lo **ZIP Windows x64** da [GitHub Releases](https://github.com/NicolaGenesin/omnia-pratiche-client/releases). Per importarlo non serve il file `.sha256`.
-2. Apri il launcher **v0.2.1 o successivo** con `-gui`. Nella finestra fai clic su **Importa ZIP…**, scegli lo ZIP senza estrarlo e conferma.
-3. Seleziona la versione importata e fai clic su **Usa al prossimo avvio**. Il processo già in esecuzione non viene riavviato. Per annullare la scelta, usa **Torna alla precedente**.
-
-Se stai ancora aprendo la GUI della v0.2.0, estrai `omnia-step2.exe` dallo ZIP della v0.2.1 una volta per avere il nuovo launcher. Puoi usare un percorso stabile come `%LOCALAPPDATA%\OmniaStep2\omnia-step2-launcher.exe`. Configurazione, token e log non si spostano. Se usi un file `companion.json` personalizzato, passa sempre lo stesso `-config` anche alla GUI.
+Il comando presuppone che il launcher sia in `%LOCALAPPDATA%\OmniaStep2\omnia-step2.exe`, il percorso usato sopra. Se hai ancora la v0.2.0, estrai da uno ZIP ufficiale v0.2.1 o successivo il nuovo `omnia-step2.exe` **una sola volta**, a companion fermo. Se hai salvato il launcher con un nome diverso o usi un altro `companion.json`, modifica i due percorsi qui sotto di conseguenza.
 
 ```powershell
-$launcher = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2-launcher.exe'
+$launcher = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2.exe'
 $config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
 & $launcher -config $config -gui
 ```
 
-To configure managed logon once, run this as the intended Windows user during an idle maintenance window, after selecting a release:
+## Importare una release dalla GUI
 
-   ```powershell
-   .\windows\install-logon-task.ps1 -Executable $launcher -Config $config -ManagedReleases
-   ```
+1. Scarica lo **ZIP Windows x64** da [GitHub Releases](https://github.com/NicolaGenesin/omnia-pratiche-client/releases). Non serve il file `.sha256`.
+2. Nella GUI fai clic su **Importa ZIP…**, seleziona lo ZIP **senza estrarlo** e conferma.
+3. Seleziona la versione importata e fai clic su **Usa al prossimo avvio**. Non viene avviato o riavviato alcun processo. Per ripristinare la selezione precedente usa **Torna alla precedente**.
 
-Managed logon starts the selected local binary. If it fails integrity checks, the launcher attempts the previous verified binary instead; it does not retry another version after launching a worker. The dashboard's heartbeat still reports the actual running worker version. Imports are side by side under a `releases` directory next to the configuration, never over existing versions. Keep the directory private to the intended user and avoid network/roaming paths. CLI equivalents for unattended setup **by the operator** are `-import-release`, `-list-releases`, `-select-release`, `-rollback-release` and `-launch`; they do not access GitHub. Only select versions compatible with your server's API.
+Le versioni vengono installate affiancate nella cartella `releases` accanto a `companion.json`. Non occorre sostituire la cartella del launcher; configurazione, token e log restano dove sono.
 
-#### Direct executable (legacy)
+## Avviare a mano la versione selezionata
 
-From the **same Windows local desktop user**, run the repository script:
+Quando vuoi provare il companion e non c'è già un'istanza in esecuzione, lancia questo comando da **PowerShell sullo stesso PC Windows**:
 
 ```powershell
-.\windows\install-logon-task.ps1 -Executable $exe -Config $config
-Get-ScheduledTask -TaskName 'Omnia Step 2 Companion'
-# Optional first start after explicitly authorizing this station and endpoint:
-Start-ScheduledTask -TaskName 'Omnia Step 2 Companion'
+$launcher = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2.exe'
+$config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
+& $launcher -config $config -launch
 ```
 
-The task runs at that user's future interactive logons with least privileges and no stored password. It does not run before sign-in; do not replace it with a Windows service or a SYSTEM/Session 0 task for UIA. To update or rotate the bearer, stop the task, wait until the companion exits, verify the new ZIP and replace the executable at the same path (retain the last verified build for rollback), then start the task. Config, token and logs remain separate. Rollback uses the previous verified executable. To remove the task, stop it and use `Unregister-ScheduledTask -TaskName 'Omnia Step 2 Companion' -Confirm`; then remove program/state files according to local retention policy.
+`-launch` avvia la versione selezionata senza registrare nulla in Windows. Se il binario selezionato non supera la verifica locale, il launcher prova quello precedente, se disponibile. La dashboard mostra la versione effettivamente in esecuzione, non quella appena selezionata.
+
+Se su un PC è già stata configurata un'attività **Omnia Step 2 Companion**, disabilitala in **Utilità di pianificazione** prima di proseguire con le prove manuali, dopo aver verificato che non ci sia un job in corso.
 
 Use Git and code review on the development machine; the operating Windows PC only needs the versioned release ZIP, not Git or a GitHub write token. For a wider rollout, use an approved software-distribution channel or a signed release catalog with an approved channel, version compatibility and rollback. Do not auto-update by running `git pull` or remote scripts on the workstation.
 
