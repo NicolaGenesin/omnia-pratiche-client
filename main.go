@@ -77,7 +77,7 @@ func start() error {
 	check := fs.Bool("check", false, "check local configuration and readiness without contacting Omnia")
 	gui := fs.Bool("gui", false, "open the Windows release picker")
 	launch := fs.Bool("launch", false, "run the selected local release")
-	importRelease := fs.String("import-release", "", "import a local release ZIP (with adjacent .sha256)")
+	importRelease := fs.String("import-release", "", "import a local release ZIP")
 	listReleases := fs.Bool("list-releases", false, "list local releases and selection")
 	selectRelease := fs.String("select-release", "", "select local release for the next start")
 	rollbackRelease := fs.Bool("rollback-release", false, "select the previous local release")

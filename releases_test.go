@@ -3,7 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/sha256"
+
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -45,11 +45,26 @@ func makeRelease(t *testing.T, dir, version string, entries map[string][]byte) s
 	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
-	checksum := fmt.Sprintf("%x  %s\n", sha256.Sum256(data.Bytes()), name)
-	if err := os.WriteFile(path+".sha256", []byte(checksum), 0600); err != nil {
-		t.Fatal(err)
-	}
 	return path
+}
+
+func TestReleaseDoesNotRequireOrReadChecksumSidecar(t *testing.T) {
+	dir := t.TempDir()
+	store := releaseStore{filepath.Join(dir, "releases")}
+	for i, version := range []string{"v0.2.1", "v0.2.2"} {
+		archive := makeRelease(t, dir, version, map[string][]byte{companionExe: fakePE(byte(i))})
+		if i == 1 {
+			if err := os.WriteFile(archive+".sha256", []byte("invalid optional checksum"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, err := store.install(archive); err != nil || got != version {
+			t.Fatalf("ZIP-only import: got %q, %v", got, err)
+		}
+		if _, err := store.verifiedBinary(version); err != nil {
+			t.Fatalf("installed binary: %v", err)
+		}
+	}
 }
 
 func TestReleaseSelection(t *testing.T) {
@@ -120,12 +135,12 @@ func TestReleaseSelection(t *testing.T) {
 func TestReleaseInvalidPackages(t *testing.T) {
 	dir := t.TempDir()
 	store := releaseStore{filepath.Join(dir, "releases")}
-	archive := makeRelease(t, dir, "v0.3.0", map[string][]byte{companionExe: fakePE(1)})
-	if err := os.WriteFile(archive+".sha256", []byte(fmt.Sprintf("%064x  %s\n", 0, filepath.Base(archive))), 0600); err != nil {
+	archive := filepath.Join(dir, "omnia-step2-v0.3.0-windows-amd64.zip")
+	if err := os.WriteFile(archive, []byte("not a ZIP"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.install(archive); err == nil || err.Error() != errPackageHash {
-		t.Fatalf("bad digest: %v", err)
+	if _, err := store.install(archive); err == nil || err.Error() != errUnsafeZip {
+		t.Fatalf("bad archive: %v", err)
 	}
 	for i, item := range []struct {
 		entries map[string][]byte

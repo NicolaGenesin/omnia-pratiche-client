@@ -27,7 +27,6 @@ var digestFormat = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 const (
 	errPackageName = "package_name_invalid"
-	errPackageHash = "package_checksum_invalid"
 	errUnsafeZip   = "package_structure_invalid"
 	errPE          = "binary_not_windows_x64"
 	errNotFound    = "release_missing_or_corrupt"
@@ -259,30 +258,19 @@ func (s releaseStore) install(archive string) (string, error) {
 		return "", errors.New(errPackageName)
 	}
 	version := match[1]
-	text, err := readSmall(archive+".sha256", 512)
-	if err != nil {
-		return "", errors.New(errPackageHash)
-	}
-	parts := strings.Fields(string(text))
-	if len(parts) != 2 || !digestFormat.MatchString(parts[0]) || parts[1] != base {
-		return "", errors.New(errPackageHash)
-	}
-	want := parts[0]
-	err = s.withLock(func() error {
+	err := s.withLock(func() error {
 		f, err := openRegular(archive, maxPackageSize)
 		if err != nil {
 			return errors.New(errUnsafeZip)
 		}
 		defer f.Close()
-		// Read one bounded snapshot: subsequent ZIP reads must use the same verified bytes.
+		// Read one bounded snapshot. Import does not require a checksum sidecar.
 		data, err := io.ReadAll(io.LimitReader(f, maxPackageSize+1))
 		if err != nil || len(data) > maxPackageSize {
 			return errors.New(errUnsafeZip)
 		}
 		digest := sha256.Sum256(data)
-		if hex.EncodeToString(digest[:]) != want {
-			return errors.New(errPackageHash)
-		}
+
 		r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		if err != nil || len(r.File) != 1 || r.File[0].Name != companionExe || !r.File[0].Mode().IsRegular() || r.File[0].UncompressedSize64 > maxPackageSize {
 			return errors.New(errUnsafeZip)
@@ -317,7 +305,8 @@ func (s releaseStore) install(archive string) (string, error) {
 		if !isWindowsX64(path) {
 			return errors.New(errPE)
 		}
-		if err = atomicJSON(tmp, "release.json", releaseMeta{version, want, hex.EncodeToString(h.Sum(nil))}); err != nil {
+		// Keep the locally computed archive digest for older launcher compatibility.
+		if err = atomicJSON(tmp, "release.json", releaseMeta{version, hex.EncodeToString(digest[:]), hex.EncodeToString(h.Sum(nil))}); err != nil {
 			return err
 		}
 		return os.Rename(tmp, filepath.Join(s.root, version))

@@ -4,7 +4,7 @@ A Windows x64 executable for outbound HTTPS station monitoring and an explicitly
 
 ## Install and configure
 
-Use a signed-in, non-elevated Windows x64 desktop user on a supported Windows 10/11 version. Use a private, local directory owned by that user; do not allow other users to modify the executable, helper directory, configuration, or token. Download and verify the ZIP against its released `.zip.sha256` (`Get-FileHash -Algorithm SHA256 <zip>`), then extract `omnia-step2.exe` to a stable path such as `%LOCALAPPDATA%\OmniaStep2\omnia-step2.exe`. The development build isn't signed; follow the organization's code-signing and application-control rules rather than bypassing them.
+Use a signed-in, non-elevated Windows x64 desktop user on a supported Windows 10/11 version. Use a private, local directory owned by that user; do not allow other users to modify the executable, helper directory, configuration, or token. Download the Windows x64 ZIP only from this repository's official Releases page, then extract `omnia-step2.exe` to a stable path such as `%LOCALAPPDATA%\OmniaStep2\omnia-step2.exe`. The pilot build isn't signed; follow the organization's code-signing and application-control rules rather than bypassing them.
 
 Create `%APPDATA%\OmniaStep2\companion.json` from `companion.example.json`. Set `origin` to the approved **HTTPS origin only**, e.g. `https://staging-omnia.example.org`, without a path, query, or credentials. The executable always posts to `/api/step2/client`. It rejects redirects (including same-host redirects) and uses normal Windows trust for TLS without environment proxies. Use an appropriate test station and scoped token, not a production credential for the demo.
 
@@ -32,12 +32,21 @@ Lease handling is serial. The companion renews before the short synthetic sequen
 
 ### Start at logon, update, or remove
 
-#### Recommended: choose a local release in the GUI (v0.2.0+)
+#### Importare una release dalla GUI (v0.2.1 o successiva)
 
-1. Put the v0.2.0+ executable at a stable path, e.g. `%LOCALAPPDATA%\OmniaStep2\omnia-step2-launcher.exe`. This is the same executable from the ZIP, renamed for clarity. Keep the configuration path and token as before.
-2. Download the desired releases **and their matching `.zip.sha256` files** from the private GitHub Releases page with your own authorized browser. Keep each pair in the same local directory. The checksum protects against corruption, not a substituted ZIP and checksum pair; only import both from the official trusted source. This version has no signed remote catalog, downloader or unattended updater.
-3. Open the native GUI with `$launcher = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2-launcher.exe'` and `& $launcher -config $config -gui`. You can create a desktop shortcut with those same arguments so the picker opens when launched from the shortcut. Use **Importa ZIP…**, select a release, then **Usa al prossimo avvio**. **Torna alla precedente** selects the previously chosen release. The GUI does not stop or restart the worker, so selection is safe while a lease is active. No GUI opens at Windows logon.
-4. In the intended Windows user session, during an idle maintenance window, run:
+1. Scarica lo **ZIP Windows x64** da [GitHub Releases](https://github.com/NicolaGenesin/omnia-pratiche-client/releases). Per importarlo non serve il file `.sha256`.
+2. Apri il launcher **v0.2.1 o successivo** con `-gui`. Nella finestra fai clic su **Importa ZIP…**, scegli lo ZIP senza estrarlo e conferma.
+3. Seleziona la versione importata e fai clic su **Usa al prossimo avvio**. Il processo già in esecuzione non viene riavviato. Per annullare la scelta, usa **Torna alla precedente**.
+
+Se stai ancora aprendo la GUI della v0.2.0, estrai `omnia-step2.exe` dallo ZIP della v0.2.1 una volta per avere il nuovo launcher. Puoi usare un percorso stabile come `%LOCALAPPDATA%\OmniaStep2\omnia-step2-launcher.exe`. Configurazione, token e log non si spostano. Se usi un file `companion.json` personalizzato, passa sempre lo stesso `-config` anche alla GUI.
+
+```powershell
+$launcher = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2-launcher.exe'
+$config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
+& $launcher -config $config -gui
+```
+
+To configure managed logon once, run this as the intended Windows user during an idle maintenance window, after selecting a release:
 
    ```powershell
    .\windows\install-logon-task.ps1 -Executable $launcher -Config $config -ManagedReleases

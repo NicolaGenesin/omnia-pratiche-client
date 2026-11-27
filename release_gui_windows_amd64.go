@@ -95,7 +95,6 @@ func (g *releaseWindow) prompt(text string, flags uintptr) uintptr {
 func (g *releaseWindow) failure(err error) {
 	label := map[string]string{
 		errPackageName:              "Il nome del pacchetto non corrisponde a una release Windows x64 di Omnia.",
-		errPackageHash:              "Checksum non valido. Tieni lo ZIP ufficiale e il suo .sha256 nella stessa cartella.",
 		errUnsafeZip:                "Struttura del pacchetto non valida.",
 		errPE:                       "Il pacchetto non contiene un eseguibile Windows x64 valido.",
 		errNotFound:                 "La versione non è disponibile o il file non supera la verifica.",
@@ -175,7 +174,7 @@ func (g *releaseWindow) action(id uint16) {
 		if err == nil && archive == "" {
 			return
 		}
-		if err == nil && g.prompt("Importa solo ZIP e checksum ottenuti dalla release ufficiale di Omnia. Importare questo pacchetto?", 0x24|0x100) != 6 {
+		if err == nil && g.prompt("Importa solo ZIP scaricati dalla pagina ufficiale delle release Omnia. Importare questo pacchetto?", 0x24|0x100) != 6 {
 			return
 		}
 		if err == nil {
