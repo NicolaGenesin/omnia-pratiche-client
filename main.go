@@ -150,29 +150,38 @@ func start() error {
 	if err != nil {
 		return err
 	}
-	token, err := readToken(cfg.TokenFile)
-	if err != nil {
-		return err
-	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	w := worker{cfg: cfg, session: sessionReason, probe: agentProbe}
-	if *check {
+	// Validate credentials before any session probe or network operation. A
+	// valid -check remains safe to run alongside an active worker.
+	token, tokenErr := readToken(cfg.TokenFile)
+	if *check && tokenErr == nil {
 		state, reason := w.availability(ctx)
 		fmt.Printf("state=%s reason=%s\n", state, reason)
 		return nil
 	}
 	lock, err := lockInstance(cfg.dir)
 	if err != nil {
+		if tokenErr != nil {
+			return tokenErr
+		}
 		return err
 	}
 	defer lock.Close()
 	logs := &rotatingLog{path: filepath.Join(cfg.dir, "companion.jsonl")}
 	if logs.open() != nil {
+		if tokenErr != nil {
+			return errors.Join(tokenErr, errors.New("log_open"))
+		}
 		return errors.New("log_open")
 	}
 	defer logs.close()
 	w.log = slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if tokenErr != nil {
+		w.log.Error("startup_failed", "code", tokenErr.Error(), "version", version)
+		return tokenErr
+	}
 	client := httpClient()
 	defer client.CloseIdleConnections()
 	w.api = api{cfg.endpoint, token, client}

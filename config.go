@@ -98,10 +98,16 @@ func loadConfig(path string) (config, error) {
 
 func readToken(path string) (string, error) {
 	data, err := smallFile(path, 4096)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("token_missing")
+	}
 	if err != nil {
 		return "", errors.New("token_read")
 	}
 	token := strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff"))
+	if token == "" {
+		return "", errors.New("token_missing")
+	}
 	if !bearerPattern.MatchString(token) {
 		return "", errors.New("invalid_token_format")
 	}
