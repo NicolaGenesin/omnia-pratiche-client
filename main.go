@@ -75,6 +75,12 @@ func start() error {
 	conf := fs.String("config", "", "path to companion JSON configuration")
 	showVersion := fs.Bool("version", false, "print the companion version and exit")
 	check := fs.Bool("check", false, "check local configuration and readiness without contacting Omnia")
+	gui := fs.Bool("gui", false, "open the Windows release picker")
+	launch := fs.Bool("launch", false, "run the selected local release")
+	importRelease := fs.String("import-release", "", "import a local release ZIP (with adjacent .sha256)")
+	listReleases := fs.Bool("list-releases", false, "list local releases and selection")
+	selectRelease := fs.String("select-release", "", "select local release for the next start")
+	rollbackRelease := fs.Bool("rollback-release", false, "select the previous local release")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -83,6 +89,15 @@ func start() error {
 	}
 	if fs.NArg() != 0 {
 		return errors.New("unexpected_arguments")
+	}
+	modes := 0
+	for _, active := range []bool{*check, *showVersion, *gui, *launch, *listReleases, *rollbackRelease, *importRelease != "", *selectRelease != ""} {
+		if active {
+			modes++
+		}
+	}
+	if modes > 1 {
+		return errors.New("conflicting_modes")
 	}
 	if *showVersion {
 		fmt.Println(version)
@@ -94,6 +109,42 @@ func start() error {
 			return errors.New("default_config_path_unavailable")
 		}
 		*conf = filepath.Join(base, "OmniaStep2", "companion.json")
+	}
+	if *gui || *launch || *listReleases || *rollbackRelease || *importRelease != "" || *selectRelease != "" {
+		store, err := newReleaseStore(*conf)
+		if err != nil {
+			return err
+		}
+		switch {
+		case *gui:
+			return showReleaseGUI(store)
+		case *launch:
+			return store.launch(*conf)
+		case *rollbackRelease:
+			return store.rollback()
+		case *selectRelease != "":
+			return store.choose(*selectRelease)
+		case *importRelease != "":
+			v, e := store.install(*importRelease)
+			if e == nil {
+				fmt.Println(v)
+			}
+			return e
+		default:
+			versions, e := store.versions()
+			if e != nil {
+				return e
+			}
+			s, e := store.selection()
+			if e != nil {
+				return e
+			}
+			fmt.Printf("selected=%s previous=%s\n", s.Selected, s.Previous)
+			for _, v := range versions {
+				fmt.Println(v)
+			}
+			return nil
+		}
 	}
 	cfg, err := loadConfig(*conf)
 	if err != nil {

@@ -32,6 +32,21 @@ Lease handling is serial. The companion renews before the short synthetic sequen
 
 ### Start at logon, update, or remove
 
+#### Recommended: choose a local release in the GUI (v0.2.0+)
+
+1. Put the v0.2.0+ executable at a stable path, e.g. `%LOCALAPPDATA%\OmniaStep2\omnia-step2-launcher.exe`. This is the same executable from the ZIP, renamed for clarity. Keep the configuration path and token as before.
+2. Download the desired releases **and their matching `.zip.sha256` files** from the private GitHub Releases page with your own authorized browser. Keep each pair in the same local directory. The checksum protects against corruption, not a substituted ZIP and checksum pair; only import both from the official trusted source. This version has no signed remote catalog, downloader or unattended updater.
+3. Open the native GUI with `$launcher = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2-launcher.exe'` and `& $launcher -config $config -gui`. You can create a desktop shortcut with those same arguments so the picker opens when launched from the shortcut. Use **Importa ZIP…**, select a release, then **Usa al prossimo avvio**. **Torna alla precedente** selects the previously chosen release. The GUI does not stop or restart the worker, so selection is safe while a lease is active. No GUI opens at Windows logon.
+4. In the intended Windows user session, during an idle maintenance window, run:
+
+   ```powershell
+   .\windows\install-logon-task.ps1 -Executable $launcher -Config $config -ManagedReleases
+   ```
+
+Managed logon starts the selected local binary. If it fails integrity checks, the launcher attempts the previous verified binary instead; it does not retry another version after launching a worker. The dashboard's heartbeat still reports the actual running worker version. Imports are side by side under a `releases` directory next to the configuration, never over existing versions. Keep the directory private to the intended user and avoid network/roaming paths. CLI equivalents for unattended setup **by the operator** are `-import-release`, `-list-releases`, `-select-release`, `-rollback-release` and `-launch`; they do not access GitHub. Only select versions compatible with your server's API.
+
+#### Direct executable (legacy)
+
 From the **same Windows local desktop user**, run the repository script:
 
 ```powershell
@@ -43,7 +58,7 @@ Start-ScheduledTask -TaskName 'Omnia Step 2 Companion'
 
 The task runs at that user's future interactive logons with least privileges and no stored password. It does not run before sign-in; do not replace it with a Windows service or a SYSTEM/Session 0 task for UIA. To update or rotate the bearer, stop the task, wait until the companion exits, verify the new ZIP and replace the executable at the same path (retain the last verified build for rollback), then start the task. Config, token and logs remain separate. Rollback uses the previous verified executable. To remove the task, stop it and use `Unregister-ScheduledTask -TaskName 'Omnia Step 2 Companion' -Confirm`; then remove program/state files according to local retention policy.
 
-Use Git and code review on the development machine; the operating Windows PC only needs the versioned release ZIP, not Git or a GitHub write token. No unattended updater is implemented. For a wider rollout, use an approved software-distribution channel (or a separate updater with signed releases), stage the update, wait for the current lease to finish, then replace the executable with rollback available. Do not auto-update by running `git pull` or remote scripts on the workstation.
+Use Git and code review on the development machine; the operating Windows PC only needs the versioned release ZIP, not Git or a GitHub write token. For a wider rollout, use an approved software-distribution channel or a signed release catalog with an approved channel, version compatibility and rollback. Do not auto-update by running `git pull` or remote scripts on the workstation.
 
 Local structured debug logs are `companion.jsonl` and `companion.jsonl.1` beside the configuration, rotated at 4 MiB each. Logs include timestamps, message codes and the queue job ID; they exclude source-job IDs, bearer and lease tokens, payloads, bodies, paths and raw agent output. Raw log files are not uploaded. The companion sends only allowlisted events for each active job and normalized heartbeat reasons to the VPS dashboard. If startup fails before the log opens, run in the foreground and check the fixed error code.
 

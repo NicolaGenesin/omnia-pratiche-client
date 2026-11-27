@@ -3,10 +3,13 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 )
+
+func showReleaseGUI(releaseStore) error { return errors.New("windows_gui_required") }
 
 // Only Windows amd64 is supported. Other platforms never become ready;
 // this shim supports host-side protocol tests, not another runtime target.
