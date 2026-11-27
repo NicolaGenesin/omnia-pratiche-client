@@ -13,12 +13,13 @@ const maxPollDelay = time.Minute
 var errLeaseBudget = errors.New("insufficient_lease_budget")
 
 type worker struct {
-	cfg       config
-	api       api
-	log       *slog.Logger
-	session   func() string
-	probe     func(context.Context, string) bool
-	holdUntil time.Time
+	cfg                   config
+	api                   api
+	log                   *slog.Logger
+	session               func() string
+	probe                 func(context.Context, string) bool
+	holdUntil             time.Time
+	lastState, lastReason string
 }
 
 func (w *worker) availability(ctx context.Context) (string, string) {
@@ -48,7 +49,10 @@ func (w *worker) tick(ctx context.Context) error {
 	if state == "ready" && time.Now().Before(w.holdUntil) {
 		state = "busy"
 	}
-	w.log.Debug("heartbeat", "state", state, "reason", reason)
+	if state != w.lastState || reason != w.lastReason {
+		w.log.Debug("heartbeat", "state", state, "reason", reason)
+		w.lastState, w.lastReason = state, reason
+	}
 	if err := w.api.heartbeat(ctx, state, reason); err != nil {
 		return err
 	}
@@ -137,23 +141,67 @@ func (w *worker) runJob(ctx context.Context, j *job) (retErr error) {
 }
 
 func (w *worker) run(ctx context.Context) {
-	delay := w.cfg.poll
+	w.runPollLoop(ctx, w.tick)
+}
+
+func retryDelay(base time.Duration, failures int) time.Duration {
+	for i := 0; i < failures && base < maxPollDelay; i++ {
+		base *= 2
+	}
+	return min(base, maxPollDelay)
+}
+
+func (w *worker) runPollLoop(ctx context.Context, tick func(context.Context) error) {
+	p := livePoll{dir: w.cfg.dir, base: w.cfg.poll, interval: w.cfg.poll}
+	p.refresh(w.log)
+	w.log.Info("poll_interval_active", "poll_ms", p.interval.Milliseconds())
+	failures := 0
 	for ctx.Err() == nil {
-		if err := w.tick(ctx); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			w.log.Warn("cycle_failed", "code", err.Error())
-			delay = min(delay*2, maxPollDelay)
-		} else {
-			delay = w.cfg.poll
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
+		err := tick(ctx)
+		finished := time.Now()
+		if ctx.Err() != nil {
 			return
+		}
+		p.refresh(w.log)
+		var floor time.Duration
+		if err != nil {
+			failures = min(failures+1, 8)
+			floor = retryDelay(p.interval, failures)
+			w.log.Warn("cycle_failed", "code", err.Error(), "retry_ms", floor.Milliseconds())
+		} else {
+			failures = 0
+		}
+		if !w.waitForPoll(ctx, &p, finished, failures, floor) {
+			return
+		}
+	}
+}
+
+// Preserve backoff already scheduled on a failed cycle, even if the slider is
+// shortened. Reschedule a healthy cycle relative to the last completion.
+func (w *worker) waitForPoll(ctx context.Context, p *livePoll, finished time.Time, failures int, floor time.Duration) bool {
+	due := func() time.Time { return finished.Add(max(floor, retryDelay(p.interval, failures))) }
+	timer := time.NewTimer(time.Until(due()))
+	defer timer.Stop()
+	reload := time.NewTicker(pollReload)
+	defer reload.Stop()
+	for {
+		previous := p.interval
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			p.refresh(w.log)
+			if remaining := time.Until(due()); remaining > 0 {
+				timer.Reset(remaining)
+				continue
+			}
+			return ctx.Err() == nil
+		case <-reload.C:
+			p.refresh(w.log)
+			if p.interval != previous {
+				timer.Reset(time.Until(due()))
+			}
 		}
 	}
 }

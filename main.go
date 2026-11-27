@@ -75,7 +75,7 @@ func start() error {
 	conf := fs.String("config", "", "path to companion JSON configuration")
 	showVersion := fs.Bool("version", false, "print the companion version and exit")
 	check := fs.Bool("check", false, "check local configuration and readiness without contacting Omnia")
-	gui := fs.Bool("gui", false, "open the Windows release picker")
+	gui := fs.Bool("gui", false, "open the Windows release picker and polling settings")
 	launch := fs.Bool("launch", false, "run the selected local release")
 	importRelease := fs.String("import-release", "", "import a local release ZIP")
 	listReleases := fs.Bool("list-releases", false, "list local releases and selection")
@@ -117,7 +117,7 @@ func start() error {
 		}
 		switch {
 		case *gui:
-			return showReleaseGUI(store)
+			return showReleaseGUI(store, *conf)
 		case *launch:
 			return store.launch(*conf)
 		case *rollbackRelease:

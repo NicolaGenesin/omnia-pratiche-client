@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestConfig(t *testing.T) {
@@ -25,9 +26,15 @@ func TestConfig(t *testing.T) {
 	if err != nil || c.endpoint != "https://omnia.test:444"+apiPath || c.Mode != "monitor" || c.TokenFile != filepath.Join(dir, "station.token") {
 		t.Fatalf("default monitor config failed: %v", err)
 	}
+	for _, want := range []time.Duration{500 * time.Millisecond, time.Second, 1500 * time.Millisecond, 30 * time.Second} {
+		write(map[string]any{"origin": "https://omnia.test", "poll_seconds": want.Seconds()})
+		if c, err = loadConfig(file); err != nil || c.poll != want {
+			t.Fatalf("poll duration %s: %s, %v", want, c.poll, err)
+		}
+	}
 	for _, update := range []map[string]any{
 		{"origin": "http://omnia.test"}, {"origin": "https://token@omnia.test"}, {"origin": "https://omnia.test/api/step2/client"}, {"origin": "https://omnia.test?"}, {"origin": "https://omnia.test#"},
-		{"mode": "production"}, {"poll_seconds": 1}, {"poll_seconds": 31}, {"station_token": "bad"}, {"agent_desktop": "agent-desktop.exe"}, {"token_file": "../station.token"},
+		{"mode": "production"}, {"poll_seconds": 0.49}, {"poll_seconds": 1.25}, {"poll_seconds": 30.5}, {"station_token": "bad"}, {"agent_desktop": "agent-desktop.exe"}, {"token_file": "../station.token"},
 	} {
 		m := map[string]any{"origin": "https://omnia.test"}
 		for k, v := range update {

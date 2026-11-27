@@ -4,8 +4,10 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -25,7 +27,12 @@ func TestNativeReleasePicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok := false
-	err := runReleaseGUI(store, func(g *releaseWindow) error {
+	configPath := filepath.Join(dir, "companion.json")
+	const configJSON = `{"origin":"https://omnia.test","poll_seconds":12.5}`
+	if err := os.WriteFile(configPath, []byte(configJSON), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := runReleaseGUI(store, configPath, func(g *releaseWindow) error {
 		count, _, _ := sendMessage.Call(g.list, 0x18B, 0, 0) // LB_GETCOUNT
 		if count != 2 {
 			return fmt.Errorf("unexpected native list item count: %d", count)
@@ -40,6 +47,26 @@ func TestNativeReleasePicker(t *testing.T) {
 		if s.Selected != "v0.2.0" || s.Previous != "v0.1.0" {
 			return fmt.Errorf("native selection not applied: %#v", s)
 		}
+		minPos, _, _ := sendMessage.Call(g.pollSlider, tbmGetRangeMin, 0, 0)
+		maxPos, _, _ := sendMessage.Call(g.pollSlider, tbmGetRangeMax, 0, 0)
+		pos, _, _ := sendMessage.Call(g.pollSlider, tbmGetPos, 0, 0)
+		if minPos != 1 || maxPos != 60 || pos != 25 {
+			return fmt.Errorf("native slider range/position: %d–%d, %d", minPos, maxPos, pos)
+		}
+		sendMessage.Call(g.pollSlider, tbmSetPos, 1, minPos)
+		sendMessage.Call(g.window, wmHScroll, tbThumbPosition, g.pollSlider)
+		if v, err := loadPollOverride(dir); err != nil || v != 500*time.Millisecond {
+			return fmt.Errorf("native slider min not saved: %s, %v", v, err)
+		}
+		sendMessage.Call(g.pollSlider, tbmSetPos, 1, maxPos)
+		sendMessage.Call(g.window, wmHScroll, tbThumbTrack, g.pollSlider)
+		if v, err := loadPollOverride(dir); err != nil || v != 500*time.Millisecond {
+			return fmt.Errorf("native drag did not debounce: %s, %v", v, err)
+		}
+		sendMessage.Call(g.window, wmTimer, pollTimerID, 0)
+		if v, err := loadPollOverride(dir); err != nil || v != 30*time.Second {
+			return fmt.Errorf("native slider max not saved: %s, %v", v, err)
+		}
 		sendMessage.Call(g.window, 0x111, rollbackID, g.rollbackBtn)
 		s, err = store.selection()
 		if err != nil {
@@ -53,5 +80,17 @@ func TestNativeReleasePicker(t *testing.T) {
 	})
 	if err != nil || !ok {
 		t.Fatalf("native picker: %v", err)
+	}
+	if data, err := os.ReadFile(configPath); err != nil || string(data) != configJSON {
+		t.Fatalf("station config unexpectedly changed: %v", err)
+	}
+	if err := runReleaseGUI(store, configPath, func(g *releaseWindow) error {
+		pos, _, _ := sendMessage.Call(g.pollSlider, tbmGetPos, 0, 0)
+		if pos != 60 {
+			return fmt.Errorf("native slider did not restore its saved value: %d", pos)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

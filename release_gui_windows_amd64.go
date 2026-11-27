@@ -4,33 +4,40 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
 var (
-	createWindow     = user32.NewProc("CreateWindowExW")
-	registerClass    = user32.NewProc("RegisterClassExW")
-	unregisterClass  = user32.NewProc("UnregisterClassW")
-	defWindowProc    = user32.NewProc("DefWindowProcW")
-	getMessage       = user32.NewProc("GetMessageW")
-	translateMessage = user32.NewProc("TranslateMessage")
-	dispatchMessage  = user32.NewProc("DispatchMessageW")
-	isDialogMessage  = user32.NewProc("IsDialogMessageW")
-	postQuitMessage  = user32.NewProc("PostQuitMessage")
-	showWindow       = user32.NewProc("ShowWindow")
-	destroyWindow    = user32.NewProc("DestroyWindow")
-	loadCursor       = user32.NewProc("LoadCursorW")
-	setWindowText    = user32.NewProc("SetWindowTextW")
-	sendMessage      = user32.NewProc("SendMessageW")
-	messageBox       = user32.NewProc("MessageBoxW")
-	enableWindow     = user32.NewProc("EnableWindow")
-	getModuleHandle  = kernel32.NewProc("GetModuleHandleW")
-	getStockObject   = syscall.NewLazyDLL("gdi32.dll").NewProc("GetStockObject")
-	comdlg32         = syscall.NewLazyDLL("comdlg32.dll")
-	getOpenFileName  = comdlg32.NewProc("GetOpenFileNameW")
-	commDlgError     = comdlg32.NewProc("CommDlgExtendedError")
+	createWindow       = user32.NewProc("CreateWindowExW")
+	registerClass      = user32.NewProc("RegisterClassExW")
+	unregisterClass    = user32.NewProc("UnregisterClassW")
+	defWindowProc      = user32.NewProc("DefWindowProcW")
+	getMessage         = user32.NewProc("GetMessageW")
+	translateMessage   = user32.NewProc("TranslateMessage")
+	dispatchMessage    = user32.NewProc("DispatchMessageW")
+	isDialogMessage    = user32.NewProc("IsDialogMessageW")
+	postQuitMessage    = user32.NewProc("PostQuitMessage")
+	showWindow         = user32.NewProc("ShowWindow")
+	destroyWindow      = user32.NewProc("DestroyWindow")
+	loadCursor         = user32.NewProc("LoadCursorW")
+	setWindowText      = user32.NewProc("SetWindowTextW")
+	sendMessage        = user32.NewProc("SendMessageW")
+	messageBox         = user32.NewProc("MessageBoxW")
+	enableWindow       = user32.NewProc("EnableWindow")
+	getModuleHandle    = kernel32.NewProc("GetModuleHandleW")
+	getStockObject     = syscall.NewLazyDLL("gdi32.dll").NewProc("GetStockObject")
+	comdlg32           = syscall.NewLazyDLL("comdlg32.dll")
+	getOpenFileName    = comdlg32.NewProc("GetOpenFileNameW")
+	commDlgError       = comdlg32.NewProc("CommDlgExtendedError")
+	initCommonControls = syscall.NewLazyDLL("comctl32.dll").NewProc("InitCommonControlsEx")
+	setTimer           = user32.NewProc("SetTimer")
+	killTimer          = user32.NewProc("KillTimer")
 )
 
 type wndClass struct {
@@ -73,19 +80,90 @@ type openFileName struct {
 func wide(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
 
 const (
-	labelID        = 90
-	listID         = 91
-	importID       = 101
-	selectID       = 102
-	rollbackID     = 103
-	wsChildVisible = 0x50000000
-	wsTabstop      = 0x00010000
+	labelID         = 90
+	listID          = 91
+	importID        = 101
+	selectID        = 102
+	rollbackID      = 103
+	pollSliderID    = 104
+	pollTimerID     = 105
+	wmHScroll       = 0x0114
+	wmTimer         = 0x0113
+	tbThumbTrack    = 5
+	tbThumbPosition = 4
+	tbEndTrack      = 8
+	tbmGetPos       = 0x0400
+	tbmGetRangeMin  = 0x0401
+	tbmGetRangeMax  = 0x0402
+	tbmSetPos       = 0x0405
+	tbmSetRange     = 0x0406
+	tbmSetPageSize  = 0x0415
+	wsChildVisible  = 0x50000000
+	wsTabstop       = 0x00010000
 )
 
 type releaseWindow struct {
 	store                                       releaseStore
 	window, title, list, chooseBtn, rollbackBtn uintptr
 	versions                                    []string
+	pollDir                                     string
+	pollSlider, pollLabel, pollStatus           uintptr
+	pollSaved, pollPending                      time.Duration
+}
+
+func (g *releaseWindow) setPollText(handle uintptr, text string) {
+	setWindowText.Call(handle, uintptr(unsafe.Pointer(wide(text))))
+}
+
+func (g *releaseWindow) showPollValue(value time.Duration) {
+	text := strings.Replace(strconv.FormatFloat(value.Seconds(), 'f', -1, 64), ".", ",", 1)
+	g.setPollText(g.pollLabel, "Intervallo di polling: "+text+" s")
+}
+
+func (g *releaseWindow) applyPoll() {
+	killTimer.Call(g.window, pollTimerID)
+	if g.pollPending == 0 {
+		return
+	}
+	value := g.pollPending
+	g.pollPending = 0
+	if err := savePollOverride(g.pollDir, value); err != nil {
+		if g.pollSaved != 0 {
+			sendMessage.Call(g.pollSlider, tbmSetPos, 1, uintptr(g.pollSaved/pollStep))
+			g.showPollValue(g.pollSaved)
+		}
+		g.setPollText(g.pollStatus, "Salvataggio non riuscito. Il valore precedente resta attivo; riprova.")
+		return
+	}
+	g.pollSaved = value
+	g.setPollText(g.pollStatus, "Salvato. Il companion lo legge senza riavvio.")
+}
+
+func (g *releaseWindow) movePoll(code uint16) {
+	position, _, _ := sendMessage.Call(g.pollSlider, tbmGetPos, 0, 0)
+	if position < uintptr(pollMin/pollStep) || position > uintptr(pollMax/pollStep) {
+		return
+	}
+	value := time.Duration(position) * pollStep
+	g.showPollValue(value)
+	if value == g.pollSaved {
+		if g.pollPending != 0 {
+			g.pollPending = 0
+			killTimer.Call(g.window, pollTimerID)
+			g.setPollText(g.pollStatus, "Intervallo invariato.")
+		}
+		return
+	}
+	g.pollPending = value
+	if code == tbEndTrack || code == tbThumbPosition {
+		g.applyPoll()
+		return
+	}
+	g.setPollText(g.pollStatus, "Salvataggio in corso…")
+	// Debounce a drag/key repeat, while still applying if the thumb pauses.
+	if timer, _, _ := setTimer.Call(g.window, pollTimerID, 150, 0); timer == 0 {
+		g.applyPoll()
+	}
 }
 
 func (g *releaseWindow) prompt(text string, flags uintptr) uintptr {
@@ -199,16 +277,20 @@ func (g *releaseWindow) action(id uint16) {
 	}
 }
 
-func showReleaseGUI(store releaseStore) error {
-	return runReleaseGUI(store, nil)
+func showReleaseGUI(store releaseStore, configPath string) error {
+	return runReleaseGUI(store, configPath, nil)
 }
 
 // The hook exercises native controls in a disposable Windows test process,
 // without waiting in the visible event loop or touching a workstation.
-func runReleaseGUI(store releaseStore, onReady func(*releaseWindow) error) error {
+func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseWindow) error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	g := releaseWindow{store: store}
+	g := releaseWindow{store: store, pollDir: filepath.Dir(configPath)}
+	common := [2]uint32{8, 0x00000004} // INITCOMMONCONTROLSEX, ICC_BAR_CLASSES
+	if ok, _, _ := initCommonControls.Call(uintptr(unsafe.Pointer(&common))); ok == 0 {
+		return errors.New("gui_controls_init_failed")
+	}
 	class := wide("OmniaReleasePickerWindow")
 	hInstance, _, _ := getModuleHandle.Call(0)
 	cursor, _, _ := loadCursor.Call(0, 32512) // IDC_ARROW
@@ -219,15 +301,26 @@ func runReleaseGUI(store releaseStore, onReady func(*releaseWindow) error) error
 				g.action(uint16(wParam))
 			}
 			return 0
+		case wmHScroll:
+			if g.pollSlider != 0 && lParam == g.pollSlider {
+				g.movePoll(uint16(wParam))
+				return 0
+			}
+		case wmTimer:
+			if wParam == pollTimerID {
+				g.applyPoll()
+				return 0
+			}
+		case 0x0010: // WM_CLOSE
+			g.applyPoll()
 		case 0x0002:
 			if onReady == nil {
 				postQuitMessage.Call(0)
 			}
 			return 0
-		default:
-			r, _, _ := defWindowProc.Call(hwnd, uintptr(msg), wParam, lParam)
-			return r
 		}
+		r, _, _ := defWindowProc.Call(hwnd, uintptr(msg), wParam, lParam)
+		return r
 	})
 	wc := wndClass{Proc: cb, Instance: hInstance, Cursor: cursor, Brush: 6, ClassName: class}
 	wc.Size = uint32(unsafe.Sizeof(wc))
@@ -237,7 +330,7 @@ func runReleaseGUI(store releaseStore, onReady func(*releaseWindow) error) error
 	}
 	defer unregisterClass.Call(uintptr(unsafe.Pointer(class)), hInstance)
 	const defaultPosition = 0x80000000
-	hwnd, _, _ := createWindow.Call(0x10000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(wide("Omnia · Versioni del companion"))), 0x00CA0000, defaultPosition, defaultPosition, 600, 340, 0, 0, hInstance, 0)
+	hwnd, _, _ := createWindow.Call(0x10000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(wide("Omnia · Versioni e polling del companion"))), 0x00CA0000, defaultPosition, defaultPosition, 600, 440, 0, 0, hInstance, 0)
 	if hwnd == 0 {
 		return errors.New("gui_window_failed")
 	}
@@ -257,9 +350,29 @@ func runReleaseGUI(store releaseStore, onReady func(*releaseWindow) error) error
 	g.chooseBtn = control("BUTTON", "Usa al prossimo avvio", wsTabstop, 183, 225, 194, 32, selectID)
 	g.rollbackBtn = control("BUTTON", "Torna alla precedente", wsTabstop, 388, 225, 178, 32, rollbackID)
 	note := control("STATIC", "La scelta non interrompe il companion già in esecuzione.", 0, 18, 270, 548, 22, 0)
-	if g.title == 0 || g.list == 0 || importButton == 0 || g.chooseBtn == 0 || g.rollbackBtn == 0 || note == 0 {
+	g.pollLabel = control("STATIC", "", 0, 18, 303, 548, 21, 0)
+	g.pollSlider = control("msctls_trackbar32", "", wsTabstop, 18, 325, 548, 32, pollSliderID)
+	g.pollStatus = control("STATIC", "0,5–30 s · Passo 0,5 s · Nessun riavvio", 0, 18, 366, 548, 22, 0)
+	if g.title == 0 || g.list == 0 || importButton == 0 || g.chooseBtn == 0 || g.rollbackBtn == 0 || note == 0 || g.pollLabel == 0 || g.pollSlider == 0 || g.pollStatus == 0 {
 		return errors.New("gui_controls_failed")
 	}
+	value := pollDefault
+	if cfg, err := loadConfig(configPath); err == nil {
+		value = cfg.poll
+	}
+	override, pollErr := loadPollOverride(g.pollDir)
+	if override != 0 {
+		value = override
+	}
+	if pollErr == nil {
+		g.pollSaved = value
+	} else {
+		g.setPollText(g.pollStatus, "Valore salvato non leggibile. Sposta il cursore per sostituirlo.")
+	}
+	sendMessage.Call(g.pollSlider, tbmSetRange, 1, uintptr(pollMin/pollStep)|uintptr(pollMax/pollStep)<<16)
+	sendMessage.Call(g.pollSlider, tbmSetPageSize, 0, 10) // 5 s
+	sendMessage.Call(g.pollSlider, tbmSetPos, 1, uintptr(value/pollStep))
+	g.showPollValue(value)
 	if err := g.reload(); err != nil {
 		if onReady == nil {
 			g.failure(err)

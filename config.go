@@ -18,11 +18,11 @@ const maxConfig = 16 * 1024
 var bearerPattern = regexp.MustCompile(`^om2_[A-Za-z0-9_-]{43}$`)
 
 type fileConfig struct {
-	Origin       string `json:"origin"`
-	Mode         string `json:"mode"`
-	TokenFile    string `json:"token_file"`
-	AgentDesktop string `json:"agent_desktop"`
-	PollSeconds  int    `json:"poll_seconds"`
+	Origin       string  `json:"origin"`
+	Mode         string  `json:"mode"`
+	TokenFile    string  `json:"token_file"`
+	AgentDesktop string  `json:"agent_desktop"`
+	PollSeconds  float64 `json:"poll_seconds"`
 }
 
 type config struct {
@@ -87,12 +87,12 @@ func loadConfig(path string) (config, error) {
 		return config{}, errors.New("invalid_agent_path")
 	}
 	if cfg.PollSeconds == 0 {
-		cfg.PollSeconds = 10
+		cfg.PollSeconds = pollDefault.Seconds()
 	}
-	if cfg.PollSeconds < 2 || cfg.PollSeconds > 30 {
-		return config{}, errors.New("poll_seconds_out_of_range")
+	cfg.poll, err = pollDuration(cfg.PollSeconds)
+	if err != nil {
+		return config{}, err
 	}
-	cfg.poll = time.Duration(cfg.PollSeconds) * time.Second
 	return cfg, nil
 }
 

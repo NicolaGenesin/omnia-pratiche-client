@@ -10,7 +10,7 @@ Use a signed-in, non-elevated Windows x64 desktop user on a supported Windows 10
 
 Create `%APPDATA%\OmniaStep2\companion.json` from `companion.example.json`. Set `origin` to the approved **HTTPS origin only**, e.g. `https://staging-omnia.example.org`, without a path, query, or credentials. The executable always posts to `/api/step2/client`. It rejects redirects (including same-host redirects) and uses normal Windows trust for TLS without environment proxies. Use an appropriate test station and scoped token, not a production credential for the demo.
 
-Store the station bearer as the only line of `%APPDATA%\OmniaStep2\station.token` (ASCII/UTF-8); it is `om2_` followed by exactly 43 base64url characters. The token is loaded only at process start and never passed on a command line, passed to the helper, or logged. Apply restrictive Windows ACLs to both the state directory and token. Set `token_file` only if using a different absolute local path. Other keys are `mode` (`monitor` by default), `poll_seconds` (2–30, default 10), and optional `agent_desktop` (absolute path to the pinned executable).
+Store the station bearer as the only line of `%APPDATA%\OmniaStep2\station.token` (ASCII/UTF-8); it is `om2_` followed by exactly 43 base64url characters. The token is loaded only at process start and never passed on a command line, passed to the helper, or logged. Apply restrictive Windows ACLs to both the state directory and token. Set `token_file` only if using a different absolute local path. Other keys are `mode` (`monitor` by default), `poll_seconds` (0.5–30 in 0.5 s steps, default 10 on v0.2.2+) and optional `agent_desktop` (absolute path to the pinned executable).
 
 ```powershell
 $exe = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2.exe'
@@ -50,6 +50,14 @@ $config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
 3. Seleziona la versione importata e fai clic su **Usa al prossimo avvio**. Non viene avviato o riavviato alcun processo. Per ripristinare la selezione precedente usa **Torna alla precedente**.
 
 Le versioni vengono installate affiancate nella cartella `releases` accanto a `companion.json`. Non occorre sostituire la cartella del launcher; configurazione, token e log restano dove sono.
+
+## Cambiare l’intervallo di polling senza riavvio (v0.2.2 o successiva)
+
+Usa **v0.2.2 o successiva sia per il launcher sia per il companion in esecuzione**. Se stai aggiornando dalla v0.2.1, a companion fermo estrai anche il nuovo `omnia-step2.exe` nel percorso del launcher e avvia manualmente la nuova versione la prima volta.
+
+Apri la GUI con `-gui` usando lo **stesso `-config`** del companion e sposta il cursore **Intervallo di polling**: da **0,5 a 30 secondi**, a passi di **0,5 secondi**. Il valore si salva da solo. Il companion aggiorna anche l'attesa già in corso, senza interrompere il job o la richiesta HTTP in esecuzione e senza anticipare un tentativo già rinviato dopo un errore. Riduci l'intervallo solo se ti serve una risposta più rapida: il valore predefinito resta **10 secondi**.
+
+La GUI salva `poll_seconds` in `poll-settings.json` accanto a `companion.json`, senza riscrivere quest'ultimo. Per tornare al valore di `companion.json`, chiudi la GUI ed elimina `poll-settings.json`. In `companion.jsonl`, cerca `poll_interval_active` all'avvio e `poll_interval_changed` per vedere il valore precedente e quello applicato, in millisecondi. Un valore non valido lascia attivo l'ultimo valido e produce `poll_interval_rejected`; il recupero produce `poll_interval_recovered`. Questi log restano sul PC Windows.
 
 ## Avviare a mano la versione selezionata
 
