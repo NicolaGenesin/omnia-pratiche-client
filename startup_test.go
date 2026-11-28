@@ -1,14 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +20,9 @@ import (
 func TestTokenStartupProcess(t *testing.T) {
 	if path := os.Getenv("OMNIA_TEST_STARTUP_CONFIG"); path != "" {
 		os.Args = []string{"omnia-step2", "-config", path}
+		if os.Getenv("OMNIA_TEST_STARTUP_CHECK") == "true" {
+			os.Args = append(os.Args, "-check")
+		}
 		main()
 		os.Exit(0)
 	}
@@ -27,31 +32,59 @@ func TestTokenStartupProcess(t *testing.T) {
 		w.WriteHeader(500)
 	}))
 	defer srv.Close()
-	for _, trial := range []struct{ name, token, code string }{
-		{"missing", "", "token_missing"}, {"empty", "\n", "token_missing"}, {"malformed", "NEVER_LOG_ME", "invalid_token_format"},
+	for _, trial := range []struct {
+		name, code, content  string
+		write, custom, check bool
+	}{
+		{name: "missing", code: "token_missing"},
+		{name: "empty", code: "token_missing", write: true, content: "\n"},
+		{name: "custom path with spaces and check mode", code: "token_missing", custom: true, check: true},
+		{name: "malformed", code: "invalid_token_format", write: true, content: "NEVER_LOG_ME"},
 	} {
 		t.Run(trial.name, func(t *testing.T) {
 			dir := t.TempDir()
 			cfg := filepath.Join(dir, "companion.json")
-			if err := os.WriteFile(cfg, []byte(fmt.Sprintf(`{"origin":%q}`, srv.URL)), 0600); err != nil {
+			tokenPath := filepath.Join(dir, "station.token")
+			input := fileConfig{Origin: srv.URL}
+			if trial.custom {
+				tokenPath = filepath.Join(dir, "custom tokens", "custom.token")
+				input.TokenFile = tokenPath
+			}
+			data, err := json.Marshal(input)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if trial.name != "missing" {
-				if err := os.WriteFile(filepath.Join(dir, "station.token"), []byte(trial.token), 0600); err != nil {
+			if err := os.WriteFile(cfg, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if trial.write {
+				if err := os.WriteFile(tokenPath, []byte(trial.content), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestTokenStartupProcess$")
-			cmd.Env = append(os.Environ(), "OMNIA_TEST_STARTUP_CONFIG="+cfg)
-			stderr, err := cmd.CombinedOutput()
-			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || !strings.Contains(string(stderr), trial.code) || strings.Contains(string(stderr), "NEVER_LOG_ME") {
-				t.Fatalf("expected a nonzero credential failure, got %v: %s", err, stderr)
+			cmd.Env = append(os.Environ(), "OMNIA_TEST_STARTUP_CONFIG="+cfg, "OMNIA_TEST_STARTUP_CHECK="+strconv.FormatBool(trial.check))
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			if err := cmd.Run(); err == nil {
+				t.Fatal("expected token failure")
+			} else if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 || !strings.Contains(stderr.String(), trial.code) || strings.Contains(stderr.String(), "NEVER_LOG_ME") {
+				t.Fatalf("expected a nonzero credential failure, got %v: %s", err, stderr.String())
 			}
-			data, err := os.ReadFile(filepath.Join(dir, "companion.jsonl"))
+			if trial.code == "token_missing" {
+				for _, want := range []string{"Step 2 · Token postazioni Windows", tokenPath, "unica riga", "non aggiungere .txt", "3. Esegui di nuovo"} {
+					if !strings.Contains(stderr.String(), want) {
+						t.Fatalf("missing terminal guidance %q: %s", want, stderr.String())
+					}
+				}
+			} else if strings.Contains(stderr.String(), "Per configurare il token") {
+				t.Fatal("missing-token guide shown for a malformed token")
+			}
+			data, err = os.ReadFile(filepath.Join(dir, "companion.jsonl"))
 			var entry map[string]any
-			if err != nil || json.Unmarshal(data, &entry) != nil || entry["level"] != "ERROR" || entry["msg"] != "startup_failed" || entry["code"] != trial.code || strings.Contains(string(data), "NEVER_LOG_ME") {
+			if err != nil || json.Unmarshal(data, &entry) != nil || entry["level"] != "ERROR" || entry["msg"] != "startup_failed" || entry["code"] != trial.code || strings.Contains(string(data), "NEVER_LOG_ME") || strings.Contains(string(data), "custom.token") {
 				t.Fatal("missing or unsafe startup log")
 			}
 		})

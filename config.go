@@ -16,6 +16,7 @@ const apiPath = "/api/step2/client"
 const maxConfig = 16 * 1024
 
 var bearerPattern = regexp.MustCompile(`^om2_[A-Za-z0-9_-]{43}$`)
+var errTokenMissing = errors.New("token_missing")
 
 type fileConfig struct {
 	Origin       string  `json:"origin"`
@@ -99,14 +100,14 @@ func loadConfig(path string) (config, error) {
 func readToken(path string) (string, error) {
 	data, err := smallFile(path, 4096)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", errors.New("token_missing")
+		return "", errTokenMissing
 	}
 	if err != nil {
 		return "", errors.New("token_read")
 	}
 	token := strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff"))
 	if token == "" {
-		return "", errors.New("token_missing")
+		return "", errTokenMissing
 	}
 	if !bearerPattern.MatchString(token) {
 		return "", errors.New("invalid_token_format")

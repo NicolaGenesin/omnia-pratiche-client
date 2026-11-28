@@ -79,7 +79,7 @@ Local structured debug logs are `companion.jsonl` and `companion.jsonl.1` beside
 
 ## Develop and release
 
-From v0.2.3, a missing or empty `station.token` stops startup before any network call, exits with an error and records `startup_failed` / `token_missing` in `companion.jsonl`. An unreadable or malformed token also stops startup and is logged without its contents. Check the local log: a client without a valid token cannot authenticate to send an error to the dashboard.
+From v0.2.3, a missing or empty `station.token` stops startup before any network call, exits with an error and records `startup_failed` / `token_missing` in `companion.jsonl`. In v0.2.4 and later the terminal also tells you where to get the token (**Step 2 · Token postazioni Windows** in the private VPS dashboard), the exact file path in use (including `token_file` overrides), and to start the companion again after saving the file. Never paste the token into the terminal. An unreadable or malformed token also stops startup and is logged without its contents. Check the local log: a client without a valid token cannot authenticate to send an error to the dashboard.
 
 Go standard library only. With Go 1.27.4 and Python 3 on the build host:
 

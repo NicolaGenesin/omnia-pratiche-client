@@ -5,10 +5,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
+	"unicode"
 )
 
 var version = "dev"
@@ -66,8 +69,34 @@ func (l *rotatingLog) close() {
 func main() {
 	if err := start(); err != nil {
 		fmt.Fprintln(os.Stderr, "omnia-step2:", err)
+		var missing *missingStationToken
+		if errors.As(err, &missing) {
+			printTokenSetup(os.Stderr, missing.path)
+		}
 		os.Exit(1)
 	}
+}
+
+type missingStationToken struct{ path string }
+
+func (*missingStationToken) Error() string { return errTokenMissing.Error() }
+func (*missingStationToken) Unwrap() error { return errTokenMissing }
+
+func printTokenSetup(out io.Writer, path string) {
+	// The path is shown only in the local terminal, not in structured logs.
+	path = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '\uFFFD'
+		}
+		return r
+	}, path)
+	fmt.Fprintln(out, "Per configurare il token della postazione:")
+	fmt.Fprintln(out, "1. Accedi alla dashboard privata della VPS e apri «Step 2 · Token postazioni Windows».")
+	fmt.Fprintln(out, "2. Copia il token della tua postazione. Salvalo come unica riga in un file di testo UTF-8 qui:")
+	fmt.Fprintln(out, "   "+path)
+	fmt.Fprintln(out, "   Se la cartella non esiste, creala.")
+	fmt.Fprintln(out, "   In Blocco note, scegli «Tutti i file» per non aggiungere .txt. Non incollare il token nel terminale.")
+	fmt.Fprintln(out, "3. Esegui di nuovo il comando di avvio manuale del companion.")
 }
 
 func start() error {
@@ -156,6 +185,9 @@ func start() error {
 	// Validate credentials before any session probe or network operation. A
 	// valid -check remains safe to run alongside an active worker.
 	token, tokenErr := readToken(cfg.TokenFile)
+	if errors.Is(tokenErr, errTokenMissing) {
+		tokenErr = &missingStationToken{path: cfg.TokenFile}
+	}
 	if *check && tokenErr == nil {
 		state, reason := w.availability(ctx)
 		fmt.Printf("state=%s reason=%s\n", state, reason)
