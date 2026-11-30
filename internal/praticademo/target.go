@@ -48,6 +48,11 @@ type snap struct {
 // browser tab or document whose title contains “Buffetti Pratica” is not it.
 func praticaImage(app string) bool {
 	app = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(app)), ".exe")
+	// Buffetti Pratica on the DEMO workstation uses Prauto.exe. Match the
+	// exact image stem, not a title, substring, or separator-normalized name.
+	if app == "prauto" {
+		return true
+	}
 	switch strings.Join(strings.FieldsFunc(app, func(r rune) bool { return r == ' ' || r == '-' || r == '_' }), "") {
 	case "pratica", "buffettipratica", "praticabuffetti", "dylogpratica", "praticadylog":
 		return true

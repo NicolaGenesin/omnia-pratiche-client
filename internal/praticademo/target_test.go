@@ -5,7 +5,7 @@ import "testing"
 // The pinned list-windows command serializes Vec<WindowInfo> directly, not
 // an object containing a windows property. This guards the v0.2.5 regression.
 func TestListWindowsEnvelope(t *testing.T) {
-	const good = `{"ok":true,"command":"list-windows","data":[{"id":"w-77","pid":2,"title":"Buffetti Pratica - Dashboard","app_name":"msedge.exe","is_focused":true,"accessible":true,"visible":true,"minimized":false},{"id":"w-42","pid":7,"process_instance":"fixture-7","title":"Nuova immatricolazione","app_name":"Pratica.exe","is_focused":false,"accessible":true,"visible":true,"minimized":false}]}`
+	const good = `{"ok":true,"command":"list-windows","data":[{"id":"w-77","pid":2,"title":"Prauto.exe - Dashboard","app_name":"msedge.exe","is_focused":true,"accessible":true,"visible":true,"minimized":false},{"id":"w-42","pid":7,"process_instance":"fixture-7","title":"Passaggio di proprietà","app_name":"Prauto.exe","is_focused":false,"accessible":true,"visible":true,"minimized":false}]}`
 	var list []window
 	if err := decodeResponse([]byte(good), "list-windows", &list); err != nil {
 		t.Fatal(err)
@@ -32,7 +32,20 @@ func TestListWindowsEnvelope(t *testing.T) {
 func boolPtr(value bool) *bool { return &value }
 
 func targetFixture() window {
-	return window{ID: "w-42", PID: 7, Instance: "fixture", Title: "Nuova immatricolazione", App: "Pratica.exe", Accessible: true, Visible: boolPtr(true), Minimized: boolPtr(false)}
+	return window{ID: "w-42", PID: 7, Instance: "fixture", Title: "Passaggio di proprietà", App: "Prauto.exe", Accessible: true, Visible: boolPtr(true), Minimized: boolPtr(false)}
+}
+
+func TestPrautoImageIsAnExactBasename(t *testing.T) {
+	for _, app := range []string{"Prauto.exe", "PRAUTO.EXE", "prauto", "Pratica.exe"} {
+		if !praticaImage(app) {
+			t.Errorf("expected to recognize %q", app)
+		}
+	}
+	for _, app := range []string{"other-prauto.exe", "prauto-helper.exe", "pr_auto.exe", "prauto.exe.exe", `C:\\Test\\Prauto.exe`, "msedge.exe"} {
+		if praticaImage(app) {
+			t.Errorf("unexpectedly recognized %q", app)
+		}
+	}
 }
 
 func TestTargetFailsClosed(t *testing.T) {
