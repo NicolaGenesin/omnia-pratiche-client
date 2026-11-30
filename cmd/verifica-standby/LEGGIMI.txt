@@ -1,0 +1,12 @@
+OMNIA — DEMO WINDOWS x64
+
+1. Estrai tutti i file dello ZIP in una cartella locale.
+2. Lascia aperta in Buffetti Pratica la maschera Nuova immatricolazione.
+3. Fai doppio clic su Verifica-Standby.exe. Premi OK e torna su Buffetti (puoi usare Alt+Tab). Lascia aperta la maschera fino all'esito.
+4. Condividi solo il messaggio che compare, non immagini, dati della pratica o credenziali. Se compare «Standby NON verificato», non procedere con la compilazione.
+
+Il verificatore usa Windows UI Automation in sola lettura. Non fa screenshot, non compila, non salva, non invia dati al server, non richiede il token e non installa servizi o attività pianificate. Non verifica la creazione di una bozza.
+
+omnia-step2.exe è il companion ordinario. Non occorre eseguirlo o rimpiazzare un'installazione esistente per fare la verifica. Lo ZIP demo va estratto, non importato nella GUI del companion: l'importatore usa il normale ZIP con un solo eseguibile.
+
+agent-desktop.exe è il binario originale Vercel Labs agent-desktop v1.3.1. Licenza Apache 2.0: LICENSE-agent-desktop.txt. Fonte: https://github.com/vercel-labs/agent-desktop/releases/tag/v1.3.1. Se manca VCRUNTIME140.dll, chiedi all'amministratore il runtime Microsoft Visual C++ x64 approvato. Il pacchetto non è firmato: segui le regole aziendali, senza aggirare eventuali blocchi.

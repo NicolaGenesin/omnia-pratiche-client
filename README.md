@@ -1,6 +1,6 @@
 # Omnia Step 2 Windows companion
 
-A Windows x64 executable for outbound HTTPS station monitoring and an explicitly enabled **synthetic connectivity check**. The release ZIP contains one executable. No Go, Python, Node, Windows SSH, inbound port, service, or screenshot tool is required on the station. No Pratica/Buffetti actions, draft creation, submission, or Standby automation exist in this build.
+A Windows x64 executable for outbound HTTPS station monitoring and an explicitly enabled **synthetic connectivity check**. The normal import ZIP contains one executable. No Go, Python, Node, Windows SSH, inbound port, service, or screenshot tool is required on the station. The companion does not modify Pratica/Buffetti. The optional demo ZIP includes a separate read-only Standby verifier.
 
 **Per ora il companion si avvia solo a mano.** Non registrare attività pianificate o servizi e non eseguire `windows/install-logon-task.ps1`. L'avvio automatico all'accensione o all'accesso a Windows resta disattivato fino alla verifica del comportamento e al via libera dell'operatore.
 
@@ -21,7 +21,13 @@ $config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
 
 ### Optional read-only UIA preflight
 
-The companion is standalone for monitoring and synthetic work without UIA. It does **not** bundle agent-desktop. For the optional Windows UIA permission probe, use only the official Vercel Labs native x64 CLI `agent-desktop` **v1.3.1**. Run the repo's `windows/install-agent-desktop.ps1` from the intended user's PowerShell (optionally pass `-ArchivePath` for offline installation). That script verifies the pinned release archive and executable SHA256 before installation. Add the printed absolute path to `agent_desktop` in JSON (escape backslashes). The companion also verifies the executable SHA256, then can call only `version` and `permissions` without flags. No task data is supplied or read by those calls. A probe failure reports `agent_unavailable`; success shows only the helper and accessibility preflight responded, not that Pratica is ready. Do not weaken endpoint protection or Windows policy if the unsigned helper is blocked. Update the helper only with a coordinated companion revision that repins it.
+The companion is standalone for monitoring and synthetic work without UIA. The normal import ZIP does **not** bundle agent-desktop. For the optional Windows UIA permission probe, use only the official Vercel Labs native x64 CLI `agent-desktop` **v1.3.1**. Run the repo's `windows/install-agent-desktop.ps1` from the intended user's PowerShell (optionally pass `-ArchivePath` for offline installation). That script verifies the pinned release archive and executable SHA256 before installation. Add the printed absolute path to `agent_desktop` in JSON (escape backslashes). The companion also verifies the executable SHA256, then can call only `version` and `permissions` without flags. No task data is supplied or read by those calls. A probe failure reports `agent_unavailable`; success shows only the helper and accessibility preflight responded, not that Pratica is ready. Do not weaken endpoint protection or Windows policy if the unsigned helper is blocked. Update the helper only with a coordinated companion revision that repins it.
+
+### Verificare Standby in Buffetti (senza PowerShell)
+
+1. Scarica e **estrai** `omnia-step2-<versione>-windows-amd64-demo.zip`: contiene `omnia-step2.exe`, `Verifica-Standby.exe`, `agent-desktop.exe`, la licenza e il foglio LEGGIMI. Non importare lo ZIP demo nella GUI del companion.
+2. Lascia aperta **Nuova immatricolazione** in Buffetti Pratica. Fai doppio clic su **`Verifica-Standby.exe`**, premi **OK** e torna su Buffetti. Non occorre riavviare o configurare il companion.
+3. Aspetta il verdetto e condividi solo quello. Se appare **Standby NON verificato**, non compilare. Il verificatore usa UI Automation in sola lettura: non fa screenshot, non compila, non salva, non invia dati e non legge `station.token`.
 
 ### Synthetic connectivity demo
 
@@ -45,7 +51,7 @@ $config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
 
 ## Importare una release dalla GUI
 
-1. Scarica lo **ZIP Windows x64** da [GitHub Releases](https://github.com/NicolaGenesin/omnia-pratiche-client/releases). Non serve il file `.sha256`.
+1. Scarica lo **ZIP Windows x64 senza `-demo` nel nome** da [GitHub Releases](https://github.com/NicolaGenesin/omnia-pratiche-client/releases). Non serve il file `.sha256`.
 2. Nella GUI fai clic su **Importa ZIP…**, seleziona lo ZIP **senza estrarlo** e conferma.
 3. Seleziona la versione importata e fai clic su **Usa al prossimo avvio**. Non viene avviato o riavviato alcun processo. Per ripristinare la selezione precedente usa **Torna alla precedente**.
 
@@ -90,6 +96,8 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
 mkdir -p dist
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w -X main.version=dev' -o dist/omnia-step2.exe .
 python3 scripts/package.py dev
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w -H=windowsgui' -o dist/Verifica-Standby.exe ./cmd/verifica-standby
+python3 scripts/package-demo.py dev
 ```
 
-`go test -run TestWorker/synthetic -v` runs the explicit in-process synthetic demo against a local TLS fixture. The tests never connect to Omnia or Pratica. `windows/test-agent-setup.ps1` checks that a tampered dependency is rejected before extraction or install. The tag-only GitHub Actions workflow runs Windows contract tests, cross-builds with `CGO_ENABLED=0`, verifies the one-file ZIP and publishes ZIP + SHA256 on a `vMAJOR.MINOR.PATCH` release. Publication does not deploy anything. Before any future production enablement, validate the actual task, desktop locking and UIA behavior on an approved Windows station; a native Windows smoke test is not a Pratica demo or authorization to write.
+`go test -run TestWorker/synthetic -v` runs the explicit in-process synthetic demo against a local TLS fixture. The tests never connect to Omnia or Pratica. `windows/test-agent-setup.ps1` checks that a tampered dependency is rejected before extraction or install. The tag-only GitHub Actions workflow runs Windows contract tests, cross-builds with `CGO_ENABLED=0`, and publishes the import ZIP, its SHA256 and the demo ZIP on a `vMAJOR.MINOR.PATCH` release. Publication does not deploy anything. Before any future production enablement, validate the actual task, desktop locking and UIA behavior on an approved Windows station; a native Windows smoke test is not a Pratica demo or authorization to write.
