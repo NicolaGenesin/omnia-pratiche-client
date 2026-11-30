@@ -27,6 +27,10 @@ jobs:
         run: |
           go test ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -tags demo_fill ./cmd/verifica-standby
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go vet -tags demo_fill ./cmd/verifica-standby
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go vet ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./windows/test-agent-setup.ps1
@@ -49,6 +53,7 @@ jobs:
           mkdir -p dist
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$GITHUB_REF_NAME" -o dist/omnia-step2.exe .
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui" -o dist/Verifica-Standby.exe ./cmd/verifica-standby
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags demo_fill -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui" -o dist/Prova-Richiesta-5.exe ./cmd/verifica-standby
           python3 scripts/package.py "$GITHUB_REF_NAME"
           python3 scripts/package-demo.py "$GITHUB_REF_NAME"
       - name: Publish tag release (no deployment)

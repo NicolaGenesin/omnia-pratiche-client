@@ -25,7 +25,7 @@ The companion is standalone for monitoring and synthetic work without UIA. The n
 
 ### Verificare Standby in Buffetti (senza PowerShell)
 
-1. Scarica e **estrai** `omnia-step2-<versione>-windows-amd64-demo.zip`: contiene `omnia-step2.exe`, `Verifica-Standby.exe`, `agent-desktop.exe`, la licenza e il foglio LEGGIMI. Non importare lo ZIP demo nella GUI del companion.
+1. Scarica e **estrai** `omnia-step2-<versione>-windows-amd64-demo.zip`: contiene il companion, il verificatore, `Prova-Richiesta-5.exe` (da v0.2.7), `agent-desktop.exe`, la licenza e il foglio LEGGIMI. Non importare lo ZIP demo nella GUI del companion.
 2. Lascia aperta **Nuova immatricolazione** in Buffetti Pratica. Fai doppio clic su **`Verifica-Standby.exe`**, premi **OK** e torna su Buffetti. Non occorre riavviare o configurare il companion.
 3. Aspetta il verdetto e condividi solo quello. Se appare **Standby NON verificato**, non compilare. Il verificatore usa UI Automation in sola lettura: non fa screenshot, non compila, non salva, non invia dati e non legge `station.token`.
 
@@ -97,6 +97,7 @@ mkdir -p dist
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w -X main.version=dev' -o dist/omnia-step2.exe .
 python3 scripts/package.py dev
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w -H=windowsgui' -o dist/Verifica-Standby.exe ./cmd/verifica-standby
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags demo_fill -trimpath -buildvcs=false -ldflags='-s -w -H=windowsgui' -o dist/Prova-Richiesta-5.exe ./cmd/verifica-standby
 python3 scripts/package-demo.py dev
 ```
 

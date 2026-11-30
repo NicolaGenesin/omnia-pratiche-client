@@ -63,10 +63,15 @@ func (b *bounded) Write(p []byte) (int, error) {
 }
 
 func observe(path, stateHome string, into any, args ...string) error {
+	return observeInput(path, stateHome, nil, into, args...)
+}
+
+func observeInput(path, stateHome string, input io.Reader, into any, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = filepath.Dir(path)
+	cmd.Stdin = input
 	for _, v := range os.Environ() {
 		k, _, _ := strings.Cut(v, "=")
 		if !strings.HasPrefix(strings.ToUpper(k), "AGENT_DESKTOP_") && !strings.EqualFold(k, "RUST_LOG") {
@@ -160,6 +165,12 @@ func verify() string {
 	return status(out.Complete && !out.Truncated, out.Tree)
 }
 func main() {
+	if runMode == "demo-fill" {
+		if text := runDemo(); text != "" {
+			message(text, 0x40)
+		}
+		return
+	}
 	if text := verify(); text != "" {
 		message(text, 0x40)
 	}

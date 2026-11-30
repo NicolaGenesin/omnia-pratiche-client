@@ -52,12 +52,13 @@ def main(version):
     files = {
         "omnia-step2.exe": (DIST / "omnia-step2.exe").read_bytes(),
         "Verifica-Standby.exe": (DIST / "Verifica-Standby.exe").read_bytes(),
+        "Prova-Richiesta-5.exe": (DIST / "Prova-Richiesta-5.exe").read_bytes(),
         "agent-desktop.exe": helper,
         "LICENSE-agent-desktop.txt": fetch(LICENSE_URL, 64 << 10, LICENSE_SHA),
         "LEGGIMI.txt": (ROOT / "cmd/verifica-standby/LEGGIMI.txt").read_bytes(),
     }
-    for name in ("omnia-step2.exe", "Verifica-Standby.exe", "agent-desktop.exe"):
-        check_pe(files[name], name, gui=name == "Verifica-Standby.exe")
+    for name in ("omnia-step2.exe", "Verifica-Standby.exe", "agent-desktop.exe", "Prova-Richiesta-5.exe"):
+        check_pe(files[name], name, gui=name in {"Verifica-Standby.exe", "Prova-Richiesta-5.exe"})
     archive = DIST / f"omnia-step2-{version}-windows-amd64-demo.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:
         for name, data in sorted(files.items()):

@@ -34,6 +34,7 @@ func decodeResponse(raw []byte, command string, into any) error {
 }
 
 type snap struct {
+	SnapshotID       string `json:"snapshot_id"`
 	Complete         bool   `json:"complete"`
 	Truncated        bool   `json:"truncated"`
 	IdentityUnproven bool   `json:"identity_unproven"`

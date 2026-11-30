@@ -1,0 +1,182 @@
+//go:build demo_fill
+
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"regexp"
+	"strings"
+)
+
+const runMode = "demo-fill"
+
+const approvedSource = "certificato_conformita"
+
+var brandRE = regexp.MustCompile(`^[\p{Latin}][\p{Latin} .&'-]{0,38}[\p{Latin}]$`)
+var snapshotRE = regexp.MustCompile(`^[A-Za-z0-9_-]{3,64}$`)
+var localRefRE = regexp.MustCompile(`^e[1-9][0-9]{0,8}$`)
+
+type demoJob struct {
+	Request int    `json:"request_id"`
+	Case    string `json:"case_type"`
+	Source  string `json:"source"`
+	Brand   string `json:"brand"`
+}
+
+func readDemoJob(r io.Reader) (demoJob, error) {
+	var j demoJob
+	b, err := io.ReadAll(io.LimitReader(r, 1025))
+	if err != nil || len(b) > 1024 {
+		return j, errors.New("invalid demo job size")
+	}
+	d := json.NewDecoder(strings.NewReader(string(b)))
+	d.DisallowUnknownFields()
+	if d.Decode(&j) != nil || d.Decode(new(any)) != io.EOF || j.Request != 5 || j.Case != "passaggio_proprieta" || j.Source != approvedSource || !brandRE.MatchString(j.Brand) {
+		return demoJob{}, errors.New("invalid demo job")
+	}
+	return j, nil
+}
+
+func normalized(s string) string {
+	s = strings.NewReplacer("à", "a", "’", "'", "&", "", "\u00a0", " ").Replace(strings.ToLower(s))
+	return strings.Join(strings.Fields(strings.Trim(s, " :*\t\r\n")), " ")
+}
+
+func brandLabel(name string) bool {
+	switch normalized(name) {
+	case "marca", "marca veicolo", "marca del veicolo":
+		return true
+	}
+	return false
+}
+
+func hasState(n node, values ...string) bool {
+	for _, s := range n.States {
+		for _, v := range values {
+			if s == v {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func demoWindow(w window) bool {
+	if w.PID == 0 || w.Instance == "" || !hwndID.MatchString(w.ID) || !w.Accessible || !w.Focused {
+		return false
+	}
+	for _, s := range []string{w.Title, w.App} {
+		name := normalized(s)
+		if strings.Contains(name, "buffetti") || strings.Contains(name, "dylog") || name == "pratica" || name == "pratica.exe" || strings.HasPrefix(name, "pratica -") {
+			return true
+		}
+	}
+	return false
+}
+
+type demoField struct{ ref string }
+
+func onlyBrand(s snap, expected window) (demoField, string) {
+	if s.IdentityUnproven || s.Window.ID != expected.ID || s.Window.Title != expected.Title || !snapshotRE.MatchString(s.SnapshotID) {
+		return demoField{}, "identità della finestra non confermata"
+	}
+	if !s.Complete || s.Truncated || s.Tree.Role == "" {
+		return demoField{}, "lettura della maschera incompleta"
+	}
+	var fields []node
+	var standby []node
+	title := normalized(expected.Title)
+	isTransfer := strings.Contains(title, "passaggio di proprieta") && !strings.Contains(title, "immatricolazione")
+	stack := []node{s.Tree}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if n.Cut {
+			return demoField{}, "lettura incompleta"
+		}
+		if hasState(n, "hidden", "offscreen") {
+			continue
+		}
+		stack = append(stack, n.Children...)
+		if (n.Role == "checkbox" || n.Role == "switch") && normalized(n.Name) == "standby" {
+			standby = append(standby, n)
+		}
+		if n.Role == "textfield" && brandLabel(n.Name) {
+			fields = append(fields, n)
+		}
+		switch n.Role {
+		case "window", "dialog", "heading", "statictext", "group":
+			if normalized(n.Name) == "passaggio di proprieta" {
+				isTransfer = true
+			}
+		}
+	}
+	if !isTransfer {
+		return demoField{}, "maschera Passaggio di proprietà non riconosciuta"
+	}
+	if strings.Contains(title, "immatricolazione") || len(standby) != 1 || !hasState(standby[0], "checked") || hasState(standby[0], "mixed", "indeterminate", "unchecked", "disabled", "unavailable") {
+		return demoField{}, "Standby non verificato o maschera incompatibile"
+	}
+	if len(fields) != 1 || hasState(fields[0], "disabled", "unavailable", "readonly", "read-only", "protected", "secure", "password") {
+		return demoField{}, "nessun campo di testo Marca univoco e utilizzabile"
+	}
+	prefix := "@" + s.SnapshotID + ":"
+	if !strings.HasPrefix(fields[0].Ref, prefix) || !localRefRE.MatchString(strings.TrimPrefix(fields[0].Ref, prefix)) {
+		return demoField{}, "riferimento UI Automation non verificato"
+	}
+	return demoField{fields[0].Ref}, ""
+}
+
+type demoIO interface {
+	Snapshot() (snap, error)
+	Read(string) (string, error)
+	AllowWrite() error
+	Write(string, string) error
+}
+
+// One actual write at most; never clear, retry, click, save or submit.
+func fillDemo(d demoIO, target window, j demoJob) string {
+	msg, _ := fillDemoResult(d, target, j)
+	return msg
+}
+
+func fillDemoResult(d demoIO, target window, j demoJob) (string, string) {
+	if !demoWindow(target) {
+		return "Nessuna modifica: Buffetti Pratica non identificato.", "no_change"
+	}
+	s, err := d.Snapshot()
+	if err != nil {
+		return "Nessuna modifica: lettura di Buffetti fallita.", "no_change"
+	}
+	f, reason := onlyBrand(s, target)
+	if reason != "" {
+		return "Nessuna modifica: " + reason + ".", "no_change"
+	}
+	before, err := d.Read(f.ref)
+	if err != nil {
+		return "Nessuna modifica: non posso confermare che il campo Marca sia vuoto.", "no_change"
+	}
+	if before == j.Brand {
+		return "Marca già uguale al dato di prova della Richiesta #5. Nessuna scrittura eseguita.", "no_change"
+	}
+	if before != "" {
+		return "Nessuna modifica: Marca contiene già un valore.", "no_change"
+	}
+	if err := d.AllowWrite(); err != nil {
+		return "Nessuna modifica: bozza cambiata o autorizzazione dalla coda non confermata.", "no_change"
+	}
+	_ = d.Write(f.ref, j.Brand)
+	// A CLI error may follow delivery. Always read back with a new snapshot,
+	// but never retry the write or infer success from the helper's exit code.
+	s, err = d.Snapshot()
+	if err == nil {
+		if f, reason = onlyBrand(s, target); reason == "" {
+			if after, e := d.Read(f.ref); e == nil && after == j.Brand {
+				return "Richiesta #5: Marca scritta e riletta in Buffetti. Nessun salvataggio o invio eseguito dal client.", "verified"
+			}
+		}
+	}
+	return "Richiesta #5: scrittura tentata ma non confermata. Controlla Marca e Standby nella bozza; non ripetere la prova e non salvare.", "uncertain"
+}

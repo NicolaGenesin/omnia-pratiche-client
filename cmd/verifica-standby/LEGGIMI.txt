@@ -1,5 +1,16 @@
 OMNIA — DEMO WINDOWS x64
 
+SCRITTURA REALE DALLA CODA OMNIA · RICHIESTA #5 (SOLO DEMO)
+
+1. Estrai TUTTO lo ZIP in una nuova cartella. Non importarlo nel launcher.
+2. Lascia aperto Passaggio di proprietà in DEMO con Standby spuntato e Marca vuota.
+3. Sul PC registrato come pc-demo, apri Prova-Richiesta-5.exe. Conferma con Sì solo se sei in DEMO, torna subito alla bozza con Alt+Tab e attendi l'esito senza toccare la maschera.
+4. Non salvare o inviare. Condividi solo il messaggio finale. Non ripetere un tentativo non confermato.
+
+Legge il token già presente in %APPDATA%\OmniaStep2\station.token e ritira via HTTPS un solo job predisposto sul VPS. Lo ZIP non contiene token o dati. Tenta una sola scrittura nel campo di testo Marca solo se univoco, vuoto e con Standby verificato; quindi rilegge il campo. Il client non salva, non invia la pratica e non usa screenshot. Il normale pulsante Accoda per Pratica rimane una simulazione. Non serve lanciare il companion, né configurare l'avvio automatico.
+
+SONDA SEPARATA IN SOLA LETTURA
+
 1. Estrai tutti i file dello ZIP in una cartella locale.
 2. Lascia aperta in Buffetti Pratica la maschera Nuova immatricolazione.
 3. Fai doppio clic su Verifica-Standby.exe. Premi OK e torna su Buffetti (puoi usare Alt+Tab). Lascia aperta la maschera fino all'esito.
