@@ -1,6 +1,6 @@
-//go:build windows
+//go:build windows && amd64
 
-package main
+package praticademo
 
 import (
 	"bytes"
@@ -28,24 +28,28 @@ var dialog = user32.NewProc("MessageBoxW")
 
 func wide(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
 func message(text string, flags uintptr) uintptr {
-	r, _, _ := dialog.Call(0, uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide("Omnia — Verifica Standby"))), flags)
+	r, _, _ := dialog.Call(0, uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide("Omnia Step 2 · Pratica"))), flags)
 	return r
 }
 
-func helper() (string, error) {
-	exe, err := os.Executable()
+func helper(home string) (string, error) {
+	if len(embeddedHelper) == 0 || len(embeddedHelper) > 16<<20 {
+		return "", errors.New("embedded UIA helper missing")
+	}
+	sum := sha256.Sum256(embeddedHelper)
+	if hex.EncodeToString(sum[:]) != expectedHelper {
+		return "", errors.New("embedded UIA helper digest mismatch")
+	}
+	// This directory is a new, private run directory, not the current working
+	// directory. Do not accept or replace a user-supplied executable.
+	path := filepath.Join(home, "agent-desktop.exe")
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0700)
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(filepath.Dir(exe), "agent-desktop.exe")
-	f, err := os.Open(path)
-	if err != nil {
+	_, writeErr := f.Write(embeddedHelper)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return "", err
-	}
-	defer f.Close()
-	hash := sha256.New()
-	if n, err := io.Copy(hash, io.LimitReader(f, (16<<20)+1)); err != nil || n > 16<<20 || hex.EncodeToString(hash.Sum(nil)) != expectedHelper {
-		return "", errors.New("helper non verificato")
 	}
 	return path, nil
 }
@@ -116,15 +120,15 @@ func currentTarget(path, home string, expected window) error {
 }
 
 func verify() string {
-	path, err := helper()
-	if err != nil {
-		return "Standby NON verificato: agent-desktop.exe manca o non è quello fornito. Estrai tutto lo ZIP nella stessa cartella."
-	}
 	stateHome, err := os.MkdirTemp("", "omnia-standby-")
 	if err != nil {
 		return "Standby NON verificato: cartella temporanea non disponibile."
 	}
 	defer os.RemoveAll(stateHome)
+	path, err := helper(stateHome)
+	if err != nil {
+		return "Standby NON verificato: componente UI Automation integrato non disponibile. Usa lo ZIP ufficiale di omnia-step2.exe."
+	}
 	if message("Controllo in sola lettura: nessun clic nel gestionale, nessuna compilazione o salvataggio.\n\nLascia aperta una sola finestra di Buffetti Pratica, anche dietro le altre finestre ma non ridotta a icona.", 0x41) != 1 {
 		return ""
 	}
@@ -149,14 +153,11 @@ func verify() string {
 	}
 	return status(out.Complete && !out.Truncated, out.Tree)
 }
-func main() {
-	if runMode == "demo-fill" {
-		if text := runDemo(); text != "" {
-			message(text, 0x40)
-		}
-		return
-	}
-	if text := verify(); text != "" {
-		message(text, 0x40)
-	}
+
+// RunDemo runs the same attended writer inside the companion process.
+func RunDemo(acquire func(string) (func(), error), ready func(string) bool) (string, error) {
+	return runDemo(acquire, ready), nil
 }
+
+// VerifyStandby is local and read-only; it does not read the station token.
+func VerifyStandby() (string, error) { return verify(), nil }

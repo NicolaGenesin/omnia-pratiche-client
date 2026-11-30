@@ -1,6 +1,4 @@
-//go:build demo_fill
-
-package main
+package praticademo
 
 import (
 	"errors"
@@ -10,8 +8,8 @@ import (
 )
 
 const (
-	demoLogName     = "Prova-Richiesta-5.log"
-	demoLogPrevious = "Prova-Richiesta-5.previous.log"
+	demoLogName     = "pratica-demo.log"
+	demoLogPrevious = "pratica-demo.previous.log"
 	demoLogExplorer = `%APPDATA%\OmniaStep2\` + demoLogName
 	demoLogLimit    = 128 << 10
 )
@@ -22,8 +20,10 @@ type demoEvent string
 // error, helper result, dashboard reply, token, or form value into the log.
 var demoLogMessages = map[demoEvent]string{
 	"startup":                 "Avvio manuale della prova Richiesta #5.",
+	"instance_unavailable":    "Lock del companion non disponibile; potrebbe esserci un'altra istanza.",
+	"local_guard_blocked":     "Sessione Windows interattiva non verificata oppure HALT attivo; nessuna nuova scrittura.",
 	"helper_ready":            "Componente UI Automation verificato.",
-	"helper_invalid":          "Componente UI Automation mancante o non verificato; estrarre tutto lo ZIP.",
+	"helper_invalid":          "Componente UI Automation integrato non disponibile; usare lo ZIP ufficiale di omnia-step2.exe.",
 	"station_token_ready":     "Formato del token di postazione verificato localmente.",
 	"station_token_missing":   "File del token di postazione mancante o non accessibile.",
 	"station_token_invalid":   "File del token di postazione illeggibile o non valido.",

@@ -1,4 +1,5 @@
 /dist/
+/internal/praticademo/payload/
 /omnia-step2.exe
 /companion.json
 /station.token

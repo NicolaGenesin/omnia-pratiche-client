@@ -1,6 +1,6 @@
 # Omnia Step 2 Windows companion
 
-A Windows x64 executable for outbound HTTPS station monitoring and an explicitly enabled **synthetic connectivity check**. The normal import ZIP contains one executable. No Go, Python, Node, Windows SSH, inbound port, service, or screenshot tool is required on the station. The companion does not modify Pratica/Buffetti. The optional demo ZIP includes a separate read-only Standby verifier.
+Un solo `omnia-step2.exe` per monitoraggio HTTPS, simulazione di connettività, verifica Standby e prova assistita di compilazione **in ambiente DEMO**. Lo ZIP ufficiale contiene un solo file. Il componente Vercel UI Automation è integrato e il companion lo avvia da solo; non servono eseguibili da avviare separatamente, SSH, servizi, installazioni o screenshot. Entrare in modalità di monitoraggio non abilita la scrittura in Pratica.
 
 **Per ora il companion si avvia solo a mano.** Non registrare attività pianificate o servizi e non eseguire `windows/install-logon-task.ps1`. L'avvio automatico all'accensione o all'accesso a Windows resta disattivato fino alla verifica del comportamento e al via libera dell'operatore.
 
@@ -21,19 +21,21 @@ $config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
 
 ### Optional read-only UIA preflight
 
-The companion is standalone for monitoring and synthetic work without UIA. The normal import ZIP does **not** bundle agent-desktop. For the optional Windows UIA permission probe, use only the official Vercel Labs native x64 CLI `agent-desktop` **v1.3.1**. Run the repo's `windows/install-agent-desktop.ps1` from the intended user's PowerShell (optionally pass `-ArchivePath` for offline installation). That script verifies the pinned release archive and executable SHA256 before installation. Add the printed absolute path to `agent_desktop` in JSON (escape backslashes). The companion also verifies the executable SHA256, then can call only `version` and `permissions` without flags. No task data is supplied or read by those calls. A probe failure reports `agent_unavailable`; success shows only the helper and accessibility preflight responded, not that Pratica is ready. Do not weaken endpoint protection or Windows policy if the unsigned helper is blocked. Update the helper only with a coordinated companion revision that repins it.
+Monitoring and synthetic work do not require UIA. The optional monitor permission probe uses the existing separately configured, pinned Vercel Labs native x64 `agent-desktop` v1.3.1, not the embedded demo component. `windows/install-agent-desktop.ps1` verifies its archive and digest; if you already use it, keep the same `agent_desktop` configuration. The optional probe runs only `version` and `permissions` and does not prove that Pratica is ready.
 
-### Verificare Standby in Buffetti (senza PowerShell)
+### Avviare la prova reale con il companion (v0.2.12+)
 
-1. Scarica e **estrai** `omnia-step2-<versione>-windows-amd64-demo.zip`: contiene il companion, il verificatore, `Prova-Richiesta-5.exe` (da v0.2.7), `agent-desktop.exe`, la licenza e il foglio LEGGIMI. Non importare lo ZIP demo nella GUI del companion.
-2. Lascia aperta una sola finestra di Buffetti Pratica, anche dietro altre finestre, ma non ridotta a icona. Fai doppio clic su **`Verifica-Standby.exe`** e premi **OK**. Non occorre riavviare o configurare il companion.
-3. Aspetta il verdetto e condividi solo quello. Se appare **Standby NON verificato**, non compilare. Il verificatore usa UI Automation in sola lettura: non fa screenshot, non compila, non salva, non invia dati e non legge `station.token`.
+1. Su `pc-demo` estrai `omnia-step2.exe` dallo **ZIP Windows x64 standard**. Chiudi le versioni precedenti del client; riutilizza il token esistente.
+2. Lascia aperta la sola bozza **Passaggio di proprietà** in ambiente DEMO, con **Standby** spuntato e il campo della prova vuoto. La bozza può stare dietro al browser ma non ridotta a icona; mantieni Windows sbloccato.
+3. In **PowerShell sul PC Windows, dalla cartella dove hai estratto il nuovo `omnia-step2.exe`**, avvia:
 
-### Avviare la compilazione demo in secondo piano (v0.2.11+)
+   ```powershell
+   .\omnia-step2.exe -demo
+   ```
 
-Su `pc-demo` estrai tutto lo ZIP demo e apri **`Prova-Richiesta-5.exe`** nella sessione Windows interattiva. Lascia aperta la sola bozza **Passaggio di proprietà** in ambiente DEMO, con **Standby** spuntato e il campo della prova vuoto. La bozza può stare dietro al browser, ma non ridotta a icona. In dashboard premi **Richiesta #5 → Pratica → Avvia prova reale**. Il job scrive e rilegge al massimo un campo, senza salvare o inviare. **Accoda per Pratica** resta una simulazione e l'ascolto non parte automaticamente con Windows.
+4. Conferma solo se sei in DEMO; in dashboard apri **Richiesta #5 → Pratica → Avvia prova reale**. Il client può scrivere e rileggere al massimo un campo: non salva, non invia e non ritenta la scrittura. **Accoda per Pratica** resta una simulazione. La modalità `-demo` usa `%APPDATA%\OmniaStep2\station.token` e il gateway Omnia della prova, non `-config`. Impedisce l'avvio simultaneo col companion nella stessa cartella di configurazione e non opera con `HALT` attivo.
 
-**Se non succede nulla:** incolla `%APPDATA%\OmniaStep2\Prova-Richiesta-5.log` nella barra degli indirizzi di Esplora file e premi Invio. Il file si aggiorna durante la prova, a partire dall'avvio, prima dei controlli sul componente e sul token. Chiudilo e riaprilo per vedere le ultime righe. Sono conservati il log corrente e quello precedente, fino a 128 KiB ciascuno. I log non contengono token, valori dei campi, titoli o contenuto delle finestre. In **Richiesta #5 → Pratica** si vedono le fasi ricevute mentre la postazione è connessa e gli esiti registrati dal server. Questa release richiede il supporto `demo_listen_v3` sul server; non ripiega sul protocollo precedente.
+**Log:** In **Richiesta #5 → Pratica → Log della prova reale** vedi il segnale e le fasi ricevute. Su Windows incolla `%APPDATA%\OmniaStep2\pratica-demo.log` in Esplora file per vedere anche gli errori precedenti alla connessione. I log non contengono token, valori dei campi, titoli o contenuto delle finestre. Usa `.\omnia-step2.exe -verify-standby` nella stessa cartella per la verifica in sola lettura e senza connessione Omnia, oppure `.\omnia-step2.exe -uia-license` per la licenza del componente integrato.
 
 ### Synthetic connectivity demo
 
@@ -104,6 +106,6 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldfl
 python3 scripts/package.py dev
 ```
 
-The demo ZIP uses the `demo-uia` Windows job in `.github/workflows/release.yml`. It builds the pinned Vercel Labs v1.3.1 source with `windows/agent-desktop-no-autofocus.patch` (based on upstream #613), tests the native UIA client setting, and provides the helper artifact. Package only that artifact, embedding the tested helper's SHA-256 in both wrappers. This does not change the official helper pin used by the ordinary companion's optional preflight.
+The `demo-uia` Windows job builds the pinned Vercel Labs v1.3.1 source with `windows/agent-desktop-no-autofocus.patch` (based on upstream #613), tests the Windows UIA setting and exercises the integrated command locally without credentials. `python3 scripts/stage-uia.py CHECKED_ARTIFACT_DIRECTORY` verifies and stages the helper and license. Release builds use `-tags embedded_uia` and the checked helper SHA-256 at link time. A developer build without the embedded artifact cannot run the Pratica commands. The separate optional monitor permission probe is unchanged.
 
-`go test -run TestWorker/synthetic -v` runs the explicit in-process synthetic demo against a local TLS fixture. The tests never connect to Omnia or Pratica. `windows/test-agent-setup.ps1` checks that a tampered dependency is rejected before extraction or install. The tag-only GitHub Actions workflow runs Windows contract tests, cross-builds with `CGO_ENABLED=0`, and publishes the import ZIP, its SHA256 and the demo ZIP on a `vMAJOR.MINOR.PATCH` release. Publication does not deploy anything. Before any future production enablement, validate the actual task, desktop locking and UIA behavior on an approved Windows station; a native Windows smoke test is not a Pratica demo or authorization to write.
+`go test -run TestWorker/synthetic -v` runs the synthetic test against a local TLS fixture. The tests never connect to Omnia or Pratica. `windows/test-agent-setup.ps1` checks that a tampered dependency is rejected before extraction or install. The tag-only GitHub Actions workflow tests Windows and publishes the single-executable ZIP with its SHA256. A native Windows smoke test is not verification on the real Pratica form or authorization to write.

@@ -1,6 +1,6 @@
-//go:build windows && demo_fill
+//go:build windows && amd64
 
-package main
+package praticademo
 
 import (
 	"path/filepath"

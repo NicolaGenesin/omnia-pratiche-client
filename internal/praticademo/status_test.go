@@ -1,4 +1,4 @@
-package main
+package praticademo
 
 import (
 	"encoding/json"

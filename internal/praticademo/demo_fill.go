@@ -1,6 +1,4 @@
-//go:build demo_fill
-
-package main
+package praticademo
 
 import (
 	"encoding/json"
@@ -9,8 +7,6 @@ import (
 	"regexp"
 	"strings"
 )
-
-const runMode = "demo-fill"
 
 const approvedSource = "certificato_conformita"
 const vinSource = "carta_circolazione"

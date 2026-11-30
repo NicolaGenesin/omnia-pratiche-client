@@ -27,10 +27,7 @@ jobs:
         run: |
           go test ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -tags demo_fill ./cmd/verifica-standby
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go vet -tags demo_fill ./cmd/verifica-standby
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           go vet ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./windows/test-agent-setup.ps1
@@ -40,6 +37,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
       - name: Build pinned Vercel agent-desktop with Windows no-focus backport
         shell: pwsh
         run: |
@@ -68,6 +69,25 @@ jobs:
           $v = & $path version | ConvertFrom-Json
           if (!$v.ok -or $v.command -ne 'version') { throw 'Helper smoke test failed' }
           (Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant() | Set-Content -Encoding ascii demo-helper/agent-desktop.sha256
+      - name: Exercise the single companion in Windows (no station token and no network)
+        shell: pwsh
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sha = (python scripts/stage-uia.py demo-helper).Trim()
+          $ld = "-X omnia-step2-client/internal/praticademo.expectedHelper=$sha -X main.version=$env:GITHUB_REF_NAME"
+          go test -tags embedded_uia -ldflags $ld ./internal/praticademo
+          $exe = Join-Path $env:RUNNER_TEMP 'omnia-step2.exe'
+          go build -tags embedded_uia -ldflags $ld -o $exe .
+          if ((& $exe -version) -ne $env:GITHUB_REF_NAME) { throw 'Version flag failed' }
+          if (!((& $exe -uia-license) -match 'Apache License')) { throw 'Embedded license missing' }
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'omnia-demo-empty-appdata'
+          $out = & $exe -demo
+          if (!($out -match 'station\.token')) { throw 'Demo did not reach missing-token gate' }
+          $log = Get-Content -Raw (Join-Path $env:APPDATA 'OmniaStep2/pratica-demo.log')
+          if ($log -notmatch '\[helper_ready\]' -or $log -notmatch '\[station_token_missing\]' -or $log -match '\[consent_waiting\]') { throw 'Unexpected integrated demo startup' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checked-demo-uia
@@ -94,15 +114,10 @@ jobs:
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           set -euo pipefail
-          helper_sha=$(tr -d '\r\n' < demo-helper/agent-desktop.sha256)
-          [[ "$helper_sha" =~ ^[0-9a-f]{64}$ ]]
-          printf '%s  %s\n' "$helper_sha" demo-helper/agent-desktop.exe | sha256sum -c -
+          helper_sha=$(python3 scripts/stage-uia.py demo-helper)
           mkdir -p dist
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$GITHUB_REF_NAME" -o dist/omnia-step2.exe .
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui -X main.expectedHelper=$helper_sha" -o dist/Verifica-Standby.exe ./cmd/verifica-standby
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags demo_fill -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui -X main.expectedHelper=$helper_sha" -o dist/Prova-Richiesta-5.exe ./cmd/verifica-standby
-          python3 scripts/package.py "$GITHUB_REF_NAME"
-          python3 scripts/package-demo.py "$GITHUB_REF_NAME" demo-helper
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags embedded_uia -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$GITHUB_REF_NAME -X omnia-step2-client/internal/praticademo.expectedHelper=$helper_sha" -o dist/omnia-step2.exe .
+          python3 scripts/package.py "$GITHUB_REF_NAME" "$helper_sha"
       - name: Publish tag release (no deployment)
         env:
           GH_TOKEN: ${{ github.token }}

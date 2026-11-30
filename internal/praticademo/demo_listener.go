@@ -1,6 +1,4 @@
-//go:build demo_fill
-
-package main
+package praticademo
 
 import "time"
 

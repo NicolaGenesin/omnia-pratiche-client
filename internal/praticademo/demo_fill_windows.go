@@ -1,6 +1,6 @@
-//go:build windows && demo_fill
+//go:build windows && amd64
 
-package main
+package praticademo
 
 import (
 	"errors"
@@ -20,6 +20,7 @@ type demoDesk struct {
 	lease  *demoEnvelope
 	permit time.Time
 	log    *demoLog
+	ready  func() bool
 }
 
 func (d demoDesk) sameTarget() error {
@@ -54,6 +55,10 @@ func (d demoDesk) Read(ref string) (string, error) {
 }
 
 func (d *demoDesk) AllowWrite() error {
+	if !d.ready() {
+		d.log.note("local_guard_blocked")
+		return errors.New("local guard blocked")
+	}
 	if err := d.sameTarget(); err != nil {
 		d.log.note("intent_check_failed")
 		return err
@@ -90,6 +95,10 @@ func (d demoDesk) Write(_, value string) bool {
 		d.log.note("write_permit_expired")
 		return false
 	}
+	if !d.ready() {
+		d.log.note("local_guard_blocked")
+		return false
+	}
 	if d.log.failed || d.log.record("write_started") != nil {
 		return false
 	}
@@ -102,7 +111,7 @@ func (d demoDesk) Write(_, value string) bool {
 	return true
 }
 
-func runDemo() (result string) {
+func runDemo(acquire func(string) (func(), error), ready func(string) bool) (result string) {
 	appData, err := os.UserConfigDir()
 	if err != nil {
 		return "Nessuna modifica: cartella APPDATA della postazione non disponibile; impossibile avviare il log locale."
@@ -121,10 +130,23 @@ func runDemo() (result string) {
 			result += "\n\nLog locale: incolla in Esplora file\n" + demoLogExplorer
 		}
 	}()
-	path, err := helper()
+	unlock, err := acquire(dir)
+	if err != nil {
+		log.note("instance_unavailable")
+		return "Nessuna modifica: impossibile avviare la prova. Chiudi le altre istanze di omnia-step2.exe e riprova."
+	}
+	defer unlock()
+	allowed := func() bool { return ready(dir) }
+	home, err := os.MkdirTemp("", "omnia-demo-fill-")
+	if err != nil {
+		log.note("temp_unavailable")
+		return "Nessuna modifica: cartella temporanea non disponibile."
+	}
+	defer os.RemoveAll(home)
+	path, err := helper(home)
 	if err != nil {
 		log.note("helper_invalid")
-		return "Nessuna modifica: agent-desktop.exe non valido o mancante. Estrai tutto lo ZIP."
+		return "Nessuna modifica: componente UI Automation integrato non disponibile. Usa lo ZIP ufficiale di omnia-step2.exe."
 	}
 	log.note("helper_ready")
 	f, err := os.Open(filepath.Join(dir, "station.token"))
@@ -140,12 +162,10 @@ func runDemo() (result string) {
 		return "Nessuna modifica: token di postazione non valido."
 	}
 	log.note("station_token_ready")
-	home, err := os.MkdirTemp("", "omnia-demo-fill-")
-	if err != nil {
-		log.note("temp_unavailable")
-		return "Nessuna modifica: cartella temporanea non disponibile."
+	if !allowed() {
+		log.note("local_guard_blocked")
+		return "Nessuna modifica: usa una sessione Windows interattiva sbloccata e controlla che non sia attivo HALT."
 	}
-	defer os.RemoveAll(home)
 	log.note("consent_waiting")
 	if message("Ascolto della coda Omnia · Richiesta #5\n\nSolo nell'ambiente DEMO di Buffetti, su Passaggio di proprietà aperto in Standby. Verrà tentato solo il campo indicato in dashboard, se è vuoto. Nessun salvataggio o invio.\n\nDopo Sì, usa Avvia prova reale nella dashboard (Richiesta #5 → Pratica). La bozza può restare dietro alle altre finestre, ma non ridotta a icona. Non cambiare la bozza durante la prova.", 0x124) != 6 {
 		log.note("consent_declined")
@@ -154,7 +174,10 @@ func runDemo() (result string) {
 	log.note("consent_accepted")
 	q := demoQueue{endpoint: demoEndpoint, bearer: token, client: demoHTTP()}
 	return listenDemo(log, q.listen, func(field string) (func() string, demoPhase) {
-		d, reason := readyDesk(path, home, q, field, log)
+		if !allowed() {
+			return nil, phaseWindowUnavailable
+		}
+		d, reason := readyDesk(path, home, q, field, log, allowed)
 		if d == nil {
 			return nil, reason
 		}
@@ -162,7 +185,7 @@ func runDemo() (result string) {
 	}, time.Now, time.Sleep)
 }
 
-func readyDesk(path, home string, q demoQueue, expectedField string, log *demoLog) (*demoDesk, demoPhase) {
+func readyDesk(path, home string, q demoQueue, expectedField string, log *demoLog, ready func() bool) (*demoDesk, demoPhase) {
 	list, err := browse(path, home)
 	if err != nil {
 		return nil, phaseInventoryFailed
@@ -171,7 +194,7 @@ func readyDesk(path, home string, q demoQueue, expectedField string, log *demoLo
 	if reason != "" {
 		return nil, demoTargetPhase(reason)
 	}
-	d := &demoDesk{path: path, home: home, target: w, queue: q, field: expectedField, log: log}
+	d := &demoDesk{path: path, home: home, target: w, queue: q, field: expectedField, log: log, ready: ready}
 	_, why := emptyDemoField(d, w, expectedField)
 	if why != "" {
 		return nil, why
@@ -180,6 +203,10 @@ func readyDesk(path, home string, q demoQueue, expectedField string, log *demoLo
 }
 
 func runClaimedDemo(d *demoDesk) string {
+	if !d.ready() {
+		d.log.note("local_guard_blocked")
+		return "Nessuna modifica: sessione Windows non accessibile oppure HALT attivo."
+	}
 	if d.log.failed || d.log.record("claim_requested") != nil {
 		return "Nessuna modifica: impossibile registrare il log locale."
 	}

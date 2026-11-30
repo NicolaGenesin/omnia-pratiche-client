@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"omnia-step2-client/internal/praticademo"
 )
 
 var version = "dev"
@@ -103,6 +105,9 @@ func start() error {
 	fs := flag.NewFlagSet("omnia-step2", flag.ContinueOnError)
 	conf := fs.String("config", "", "path to companion JSON configuration")
 	showVersion := fs.Bool("version", false, "print the companion version and exit")
+	demo := fs.Bool("demo", false, "listen for the attended Pratica demo on pc-demo")
+	verifyStandby := fs.Bool("verify-standby", false, "verify Pratica Standby locally without writing or connecting to Omnia")
+	uiaLicense := fs.Bool("uia-license", false, "print the embedded UI Automation component license")
 	check := fs.Bool("check", false, "check local configuration and readiness without contacting Omnia")
 	gui := fs.Bool("gui", false, "open the Windows release picker and polling settings")
 	launch := fs.Bool("launch", false, "run the selected local release")
@@ -120,7 +125,7 @@ func start() error {
 		return errors.New("unexpected_arguments")
 	}
 	modes := 0
-	for _, active := range []bool{*check, *showVersion, *gui, *launch, *listReleases, *rollbackRelease, *importRelease != "", *selectRelease != ""} {
+	for _, active := range []bool{*demo, *verifyStandby, *uiaLicense, *check, *showVersion, *gui, *launch, *listReleases, *rollbackRelease, *importRelease != "", *selectRelease != ""} {
 		if active {
 			modes++
 		}
@@ -131,6 +136,32 @@ func start() error {
 	if *showVersion {
 		fmt.Println(version)
 		return nil
+	}
+	if *demo || *verifyStandby || *uiaLicense {
+		if *conf != "" {
+			return errors.New("config_not_used_for_pratica_commands")
+		}
+		var result string
+		var err error
+		switch {
+		case *demo:
+			fmt.Println(`Omnia Step 2 · Prova reale #5 · Log: %APPDATA%\OmniaStep2\pratica-demo.log`)
+			result, err = praticademo.RunDemo(func(dir string) (func(), error) {
+				lock, err := lockInstance(dir)
+				if err != nil {
+					return nil, err
+				}
+				return func() { _ = lock.Close() }, nil
+			}, func(dir string) bool { return !halted(dir) && sessionReason() == "none" })
+		case *verifyStandby:
+			result, err = praticademo.VerifyStandby()
+		default:
+			result, err = praticademo.License()
+		}
+		if result != "" {
+			fmt.Println(result)
+		}
+		return err
 	}
 	if *conf == "" {
 		base, err := os.UserConfigDir()

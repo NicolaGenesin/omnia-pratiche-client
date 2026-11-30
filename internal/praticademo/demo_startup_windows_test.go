@@ -1,6 +1,6 @@
-//go:build windows && demo_fill
+//go:build windows && amd64
 
-package main
+package praticademo
 
 import (
 	"os"
@@ -14,8 +14,11 @@ func TestDemoStartupLogsMissingHelperBeforePromptOrNetwork(t *testing.T) {
 	t.Setenv("APPDATA", appData)
 	// The test executable has no pinned helper and no station token. runDemo
 	// must return before touching the desktop or contacting the dashboard.
-	result := runDemo()
-	if !strings.Contains(result, "agent-desktop.exe") || !strings.Contains(result, demoLogExplorer) {
+	saved := expectedHelper
+	expectedHelper = ""
+	t.Cleanup(func() { expectedHelper = saved })
+	result := runDemo(func(string) (func(), error) { return func() {}, nil }, func(string) bool { return true })
+	if !strings.Contains(result, "componente UI Automation integrato") || !strings.Contains(result, demoLogExplorer) {
 		t.Fatal("missing actionable startup message")
 	}
 	contents, err := os.ReadFile(filepath.Join(appData, "OmniaStep2", demoLogName))
