@@ -47,7 +47,7 @@ func TestVINSelectionFailClosed(t *testing.T) {
 			if tc.phase == WrongForm {
 				w = s.Window
 			}
-			if _, got := onlyVIN(s, w); got != tc.phase {
+			if _, got, _ := inspectForm(s, w); got != tc.phase {
 				t.Fatalf("got %q, want %q", got, tc.phase)
 			}
 		})

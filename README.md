@@ -21,7 +21,7 @@ Lo [ZIP Windows x64 ufficiale](https://github.com/NicolaGenesin/omnia-pratiche-c
    .\omnia-step2.exe
    ```
 
-4. Lascia aperta una sola bozza **Passaggio di proprietà** di Buffetti Pratica, nell’ambiente **DEMO**, con **Standby** già selezionato e **Numero di telaio** vuoto. La finestra può stare dietro al browser ma non ridotta a icona; mantieni Windows sbloccato e non cambiare bozza durante l’esecuzione.
+4. Lascia aperta una sola bozza **Passaggio di proprietà** di Buffetti Pratica, nell’ambiente **DEMO**, con **Standby** già selezionato e **Numero di telaio** vuoto. La finestra può stare dietro al browser ma non ridotta a icona; mantieni Windows sbloccato e non cambiare bozza durante l’esecuzione. Da v0.2.15 il menu di Pratica può restare aperto se viene riconosciuto come distinto dalla bozza tramite UI Automation. Due maschere plausibili o una finestra che il client non può escludere bloccano la scrittura.
 5. In dashboard, apri **Pratica** nella richiesta idonea e conferma esplicitamente **Avvia prova reale**. L’avvio di PowerShell non accoda richieste e non ci sono finestre di conferma sul PC per i singoli job. Dopo l’esito il companion resta in ascolto di nuove conferme, senza riprovare il job precedente.
 
 La scrittura è reale: il companion può impostare **solo il VIN**, una sola volta, dopo aver verificato finestra, tipo di pratica, Standby e valore vuoto. Non abilita Standby, non cambia il focus, non usa screenshot o digitazione simulata, non allega, non salva e non invia. L’esito **verificato** richiede una nuova lettura UI Automation del valore; un esito **da verificare** o una mancata conferma dell’esito richiede un controllo in Pratica, **senza ripetere la scrittura**.

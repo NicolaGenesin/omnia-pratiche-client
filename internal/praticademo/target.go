@@ -68,33 +68,47 @@ func usableWindow(w window) bool {
 	return w.Accessible && w.Visible != nil && *w.Visible && w.Minimized != nil && !*w.Minimized
 }
 
-const (
-	praticaMissing     = "nessuna finestra di Buffetti Pratica riconosciuta nella sessione Windows"
-	praticaAmbiguous   = "più finestre di Buffetti Pratica aperte; lascia aperta solo la bozza DEMO"
-	praticaUnavailable = "finestra di Buffetti ridotta a icona, nascosta o non accessibile; lasciala aperta anche dietro alle altre finestre"
-)
+const maxPraticaWindows = 6
 
-func target(list []window) (window, string) {
-	var found window
+func candidates(list []window) ([]window, Phase) {
+	var found []window
+	seen := make(map[string]bool)
 	for _, w := range list {
 		if !praticaImage(w.App) {
 			continue
 		}
-		if found.ID != "" {
-			return window{}, praticaAmbiguous
+		if len(found) == maxPraticaWindows || seen[w.ID] {
+			return nil, WindowAmbiguous
 		}
-		if !targetIdentity(w) {
-			return window{}, praticaUnavailable
+		if !targetIdentity(w) || !usableWindow(w) {
+			return nil, WindowUnavailable
 		}
-		found = w
+		seen[w.ID] = true
+		found = append(found, w)
 	}
-	if found.ID == "" {
-		return window{}, praticaMissing
-	}
-	if !usableWindow(found) {
-		return window{}, praticaUnavailable
+	if len(found) == 0 {
+		return nil, WindowNotFound
 	}
 	return found, ""
+}
+
+func sameCandidates(expected, live []window) bool {
+	if len(expected) != len(live) {
+		return false
+	}
+	for _, w := range expected {
+		matched := false
+		for _, current := range live {
+			if sameWindow(w, current) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
 }
 
 func sameWindow(a, b window) bool {

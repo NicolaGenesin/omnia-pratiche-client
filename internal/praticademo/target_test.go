@@ -10,8 +10,8 @@ func TestListWindowsEnvelope(t *testing.T) {
 	if err := decodeResponse([]byte(good), "list-windows", &list); err != nil {
 		t.Fatal(err)
 	}
-	if got, reason := target(list); reason != "" || got.ID != "w-42" || got.PID != 7 || got.Instance != "fixture-7" || got.Focused {
-		t.Fatalf("target=(%+v, %q)", got, reason)
+	if got, reason := candidates(list); reason != "" || len(got) != 1 || got[0].ID != "w-42" || got[0].PID != 7 || got[0].Instance != "fixture-7" || got[0].Focused {
+		t.Fatalf("candidates=(%+v, %q)", got, reason)
 	}
 	for _, s := range []string{
 		`{"ok":true,"command":"list-windows","data":{"windows":[]}}`,
@@ -50,8 +50,7 @@ func TestPrautoImageIsAnExactBasename(t *testing.T) {
 
 func TestTargetFailsClosed(t *testing.T) {
 	w := targetFixture()
-	other := w
-	other.ID = "w-43"
+
 	unrelated := w
 	unrelated.Title = "Buffetti Pratica - Passaggio di proprietà"
 	unrelated.App = "msedge.exe"
@@ -66,12 +65,12 @@ func TestTargetFailsClosed(t *testing.T) {
 	malformed := w
 	malformed.ID = "w-042"
 	for name, list := range map[string][]window{
-		"ambiguous": {w, other}, "unrelated": {unrelated}, "minimized": {minimized},
-		"ambiguous with minimized": {w, minimized}, "inaccessible": {inaccessible},
+		"duplicate ID": {w, w}, "unrelated": {unrelated}, "minimized": {minimized},
+		"other window not accessible": {w, {ID: "w-43", App: "Prauto.exe"}}, "inaccessible": {inaccessible},
 		"malformed": {malformed}, "unknown": {unknown}, "no instance": {noInstance},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, reason := target(list); reason == "" {
+			if _, reason := candidates(list); reason == "" {
 				t.Fatal("unexpected target")
 			}
 		})

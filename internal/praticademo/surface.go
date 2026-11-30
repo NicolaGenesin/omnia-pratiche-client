@@ -79,53 +79,96 @@ func (d desktop) inventory(ctx context.Context) ([]window, Phase) {
 	return list, ""
 }
 
-func (d desktop) Select(ctx context.Context) (Draft, Phase) {
+func (d desktop) liveCandidates(ctx context.Context) ([]window, Phase) {
 	list, phase := d.inventory(ctx)
 	if phase != "" {
 		return nil, phase
 	}
-	w, reason := target(list)
-	switch reason {
-	case "":
-		return &draft{desktop: d, target: w}, ""
-	case praticaMissing:
-		return nil, WindowNotFound
-	case praticaAmbiguous:
-		return nil, WindowAmbiguous
-	default:
-		return nil, WindowUnavailable
+	return candidates(list)
+}
+
+func (d desktop) Select(ctx context.Context) (Draft, Phase) {
+	windows, phase := d.liveCandidates(ctx)
+	if phase != "" {
+		return nil, phase
 	}
+	result := &draft{desktop: d, windows: windows}
+	if len(windows) == 1 {
+		result.target = windows[0]
+	}
+	return result, ""
 }
 
 type draft struct {
 	desktop
+	windows   []window
 	target    window
 	ref       string
 	snapshot  string
 	writeUsed bool
 }
 
-func (d *draft) sameTarget(ctx context.Context) bool {
-	list, p := d.inventory(ctx)
-	w, reason := target(list)
-	return p == "" && reason == "" && sameWindow(w, d.target)
+func (d *draft) sameInventory(ctx context.Context) bool {
+	live, p := d.liveCandidates(ctx)
+	return p == "" && sameCandidates(d.windows, live)
+}
+
+func (d *draft) snapshotWindow(ctx context.Context, w window, millis string) (snap, Phase) {
+	var s snap
+	if _, err := d.command(ctx, nil, &s, nil, "snapshot", "--window-id", w.ID, "--timeout-ms", millis); err != nil {
+		return snap{}, SnapshotFailed
+	}
+	return s, ""
+}
+
+// Match the form, not the current foreground window. An unreadable or still
+// plausible competitor vetoes a write even if the chosen form looks ready.
+func (d *draft) uniqueForm(ctx context.Context) (window, Phase) {
+	picked := d.target
+	for _, w := range d.windows {
+		if d.target.ID == w.ID {
+			continue // Re-snapshot the intended target last for its fresh ref.
+		}
+		s, phase := d.snapshotWindow(ctx, w, "3000")
+		if phase != "" {
+			return window{}, phase
+		}
+		_, phase, possible := inspectForm(s, w)
+		if phase == SnapshotFailed {
+			return window{}, phase
+		}
+		if possible {
+			if picked.ID != "" {
+				return window{}, WindowAmbiguous
+			}
+			picked = w
+		}
+	}
+	if picked.ID == "" {
+		return window{}, WrongForm
+	}
+	return picked, ""
 }
 
 // Always snapshot the background window by explicit ID, and independently
 // prove that the window/process remained the only eligible target around the
 // snapshot and live value access. A field without a proven value is not empty.
 func (d *draft) readVIN(ctx context.Context) (snap, demoField, string, Phase) {
-	var s snap
-	if !d.sameTarget(ctx) {
+	if !d.sameInventory(ctx) {
+		return snap{}, demoField{}, "", WindowUnavailable
+	}
+	w, p := d.uniqueForm(ctx)
+	if p != "" {
+		return snap{}, demoField{}, "", p
+	}
+	s, p := d.snapshotWindow(ctx, w, "10000")
+	if p != "" {
+		return snap{}, demoField{}, "", p
+	}
+	if !d.sameInventory(ctx) {
 		return s, demoField{}, "", WindowUnavailable
 	}
-	if _, err := d.command(ctx, nil, &s, nil, "snapshot", "--window-id", d.target.ID, "--timeout-ms", "10000"); err != nil {
-		return s, demoField{}, "", SnapshotFailed
-	}
-	if !d.sameTarget(ctx) {
-		return s, demoField{}, "", WindowUnavailable
-	}
-	f, p := onlyVIN(s, d.target)
+	f, p, _ := inspectForm(s, w)
 	if p != "" {
 		return s, f, "", p
 	}
@@ -137,9 +180,10 @@ func (d *draft) readVIN(ctx context.Context) (snap, demoField, string, Phase) {
 	if _, err := d.command(ctx, nil, &out, nil, "get", f.ref, "--property", "value"); err != nil || out.Ref != f.ref || out.Property != "value" || out.Value == nil {
 		return s, f, "", FieldUnreadable
 	}
-	if !d.sameTarget(ctx) {
-		return s, f, "", WindowUnavailable
+	if !d.sameInventory(ctx) {
+		return s, demoField{}, "", WindowUnavailable
 	}
+	d.target = w
 	return s, f, *out.Value, ""
 }
 
@@ -166,6 +210,9 @@ func (d *draft) TrySetVIN(ctx context.Context, value string, permit func() bool)
 	d.writeUsed = true
 	ref := d.ref
 	d.ref = ""
+	if len(d.windows) > 1 && (!permit() || !d.sameInventory(ctx)) {
+		return false
+	}
 	var out any
 	started, _ := d.command(ctx, strings.NewReader(value), &out, permit, "set-value", ref, "--stdin", "--timeout-ms", "3000")
 	return started
