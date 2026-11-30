@@ -174,7 +174,17 @@ func TestWorker(t *testing.T) {
 			if tc.agentFail {
 				cfg.AgentDesktop = "/injected-test-only"
 			}
-			w := worker{cfg: cfg, api: api{server.URL + apiPath, testStationToken, server.Client()}, log: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), session: func() string {
+			log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
+				Level: slog.LevelDebug,
+				ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+					// Fractional seconds can coincidentally contain a private numeric fixture ID.
+					if len(groups) == 0 && a.Key == slog.TimeKey && a.Value.Kind() == slog.KindTime {
+						return slog.Attr{}
+					}
+					return a
+				},
+			}))
+			w := worker{cfg: cfg, api: api{server.URL + apiPath, testStationToken, server.Client()}, log: log, session: func() string {
 				collect()
 				if locked {
 					return "session_locked"
