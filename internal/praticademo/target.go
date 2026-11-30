@@ -3,7 +3,7 @@ package praticademo
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+
 	"regexp"
 	"strings"
 )
@@ -30,7 +30,7 @@ func decodeResponse(raw []byte, command string, into any) error {
 		Data    json.RawMessage `json:"data"`
 	}
 	if json.Unmarshal(raw, &env) != nil || !env.OK || env.Command != command || bytes.Equal(env.Data, []byte("null")) || json.Unmarshal(env.Data, into) != nil {
-		return errors.New("invalid helper response")
+		return errResponseEnvelope
 	}
 	return nil
 }

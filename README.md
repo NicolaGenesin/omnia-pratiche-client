@@ -48,6 +48,10 @@ Il cursore **Intervallo di polling** va da 0,5 a 30 secondi a passi di 0,5. Salv
 
 **Importa ZIP…** conserva le versioni ufficiali affiancate in `%APPDATA%\OmniaStep2\releases` senza richiedere il file `.sha256`. **Segna come preferita** e **Torna alla precedente** aggiornano solo la preferenza visibile nella GUI. Non avviano né sostituiscono il worker. Il comando senza flag avvia sempre **l’eseguibile della cartella da cui lo richiami**, indipendentemente da quella preferenza. Per aggiornare, a companion fermo estrai lo ZIP della nuova release e lancia il medesimo comando dalla nuova cartella. Non usare Git o script remoti dalla postazione.
 
+### Diagnostica Pratica in sola lettura (v0.2.16+)
+
+Se una prova si ferma a `snapshot_failed`, non riavviarla alla cieca. Ferma il worker, lascia aperta la bozza DEMO, esegui `.\omnia-step2.exe -gui` dalla cartella estratta e premi **Verifica Pratica (sola lettura)**. La verifica locale legge la struttura UIA delle finestre Pratica senza focalizzarle, non chiede il valore del VIN e non accoda né scrive nulla. Nel terminale stampa una sola riga `pratica_probe` con conteggio e codici per finestra, senza dati o titoli. Condividi solo quella riga.
+
 ## Sviluppo e rilascio
 
 Solo Go standard library. Con Go 1.27.4 e Python 3:

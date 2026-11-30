@@ -3,7 +3,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -11,6 +13,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"omnia-step2-client/internal/praticademo"
 )
 
 var (
@@ -87,6 +91,8 @@ const (
 	rollbackID      = 103
 	pollSliderID    = 104
 	pollTimerID     = 105
+	probeID         = 106
+	probeTimerID    = 107
 	wmHScroll       = 0x0114
 	wmTimer         = 0x0113
 	tbThumbTrack    = 5
@@ -109,6 +115,50 @@ type releaseWindow struct {
 	pollDir                                     string
 	pollSlider, pollLabel, pollStatus           uintptr
 	pollSaved, pollPending                      time.Duration
+	probeButton, probeStatus                    uintptr
+	probeDone                                   chan string
+	probeCancel                                 context.CancelFunc
+}
+
+func (g *releaseWindow) startPraticaProbe() {
+	if g.probeDone != nil {
+		return
+	}
+	if sessionReason() != "none" {
+		g.prompt("Verifica Pratica: session_unavailable. Lascia Windows sbloccato.", 0x30)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	if timer, _, _ := setTimer.Call(g.window, probeTimerID, 150, 0); timer == 0 {
+		cancel()
+		g.prompt("Verifica Pratica: impossibile avviare il controllo locale.", 0x30)
+		return
+	}
+	result := make(chan string, 1)
+	g.probeDone, g.probeCancel = result, cancel
+	enableWindow.Call(g.probeButton, 0)
+	g.setPollText(g.probeStatus, "Lettura locale in corso…")
+	go func() { result <- praticademo.Diagnose(ctx) }()
+}
+
+func (g *releaseWindow) finishPraticaProbe() {
+	select {
+	case report := <-g.probeDone:
+		g.closePraticaProbe()
+		enableWindow.Call(g.probeButton, 1)
+		g.setPollText(g.probeStatus, "Verifica terminata. Esito nel terminale.")
+		fmt.Println("pratica_probe", report)
+		g.prompt("Verifica Pratica in sola lettura:\n\n"+report+"\n\nNessun dato inviato a Omnia e nessuna modifica in Pratica. Puoi condividere solo questa riga.", 0x40)
+	default:
+	}
+}
+
+func (g *releaseWindow) closePraticaProbe() {
+	if g.probeCancel != nil {
+		g.probeCancel()
+		g.probeCancel, g.probeDone = nil, nil
+		killTimer.Call(g.window, probeTimerID)
+	}
 }
 
 func (g *releaseWindow) setPollText(handle uintptr, text string) {
@@ -266,6 +316,9 @@ func (g *releaseWindow) action(id uint16) {
 		err = g.store.choose(g.versions[index])
 	case rollbackID:
 		err = g.store.rollback()
+	case probeID:
+		g.startPraticaProbe()
+		return
 	default:
 		return
 	}
@@ -311,8 +364,19 @@ func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseW
 				g.applyPoll()
 				return 0
 			}
+			if wParam == probeTimerID {
+				g.finishPraticaProbe()
+				return 0
+			}
 		case 0x0010: // WM_CLOSE
 			g.applyPoll()
+			if done := g.probeDone; done != nil {
+				g.closePraticaProbe()
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+				}
+			}
 		case 0x0002:
 			if onReady == nil {
 				postQuitMessage.Call(0)
@@ -330,7 +394,7 @@ func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseW
 	}
 	defer unregisterClass.Call(uintptr(unsafe.Pointer(class)), hInstance)
 	const defaultPosition = 0x80000000
-	hwnd, _, _ := createWindow.Call(0x10000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(wide("Omnia · Versioni e polling del companion "+version))), 0x00CA0000, defaultPosition, defaultPosition, 600, 440, 0, 0, hInstance, 0)
+	hwnd, _, _ := createWindow.Call(0x10000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(wide("Omnia · Versioni e polling del companion "+version))), 0x00CA0000, defaultPosition, defaultPosition, 600, 485, 0, 0, hInstance, 0)
 	if hwnd == 0 {
 		return errors.New("gui_window_failed")
 	}
@@ -353,7 +417,9 @@ func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseW
 	g.pollLabel = control("STATIC", "", 0, 18, 303, 548, 21, 0)
 	g.pollSlider = control("msctls_trackbar32", "", wsTabstop, 18, 325, 548, 32, pollSliderID)
 	g.pollStatus = control("STATIC", "0,5–30 s · Passo 0,5 s · Nessun riavvio", 0, 18, 366, 548, 22, 0)
-	if g.title == 0 || g.list == 0 || importButton == 0 || g.chooseBtn == 0 || g.rollbackBtn == 0 || note == 0 || g.pollLabel == 0 || g.pollSlider == 0 || g.pollStatus == 0 {
+	g.probeButton = control("BUTTON", "Verifica Pratica (sola lettura)", wsTabstop, 18, 400, 220, 32, probeID)
+	g.probeStatus = control("STATIC", "Nessuna prova accodata", 0, 250, 407, 316, 22, 0)
+	if g.title == 0 || g.list == 0 || importButton == 0 || g.chooseBtn == 0 || g.rollbackBtn == 0 || note == 0 || g.pollLabel == 0 || g.pollSlider == 0 || g.pollStatus == 0 || g.probeButton == 0 || g.probeStatus == 0 {
 		return errors.New("gui_controls_failed")
 	}
 	value := pollDefault

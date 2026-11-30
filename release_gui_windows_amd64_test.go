@@ -33,6 +33,9 @@ func TestNativeReleasePicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := runReleaseGUI(store, configPath, func(g *releaseWindow) error {
+		if g.probeButton == 0 || g.probeStatus == 0 || g.probeDone != nil {
+			return fmt.Errorf("diagnostic control missing or not idle at startup")
+		}
 		count, _, _ := sendMessage.Call(g.list, 0x18B, 0, 0) // LB_GETCOUNT
 		if count != 2 {
 			return fmt.Errorf("unexpected native list item count: %d", count)

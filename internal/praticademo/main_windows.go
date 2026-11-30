@@ -57,18 +57,37 @@ func (b *bounded) Write(p []byte) (int, error) {
 // OpenUI prepares the checked embedded helper. No desktop action is taken
 // until the listener has received a confirmed candidate from the dashboard.
 func OpenUI() (UI, error) {
+	d, err := openDesktop()
+	if err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// Diagnose opens a separate private helper instance. It cannot reach the
+// worker/queue; its only commands are inventory and scoped UIA reads.
+func Diagnose(ctx context.Context) string {
+	d, err := openDesktop()
+	if err != nil {
+		return "probe=helper_unavailable"
+	}
+	defer d.Close()
+	return diagnose(ctx, d)
+}
+
+func openDesktop() (desktop, error) {
 	if _, err := License(); err != nil {
-		return nil, errHelperUnavailable
+		return desktop{}, errHelperUnavailable
 	}
 	home, err := os.MkdirTemp("", "omnia-pratica-uia-")
 	if err != nil {
-		return nil, errHelperUnavailable
+		return desktop{}, errHelperUnavailable
 	}
 	cleanup := func() { _ = os.RemoveAll(home) }
 	path, err := helper(home)
 	if err != nil {
 		cleanup()
-		return nil, errHelperUnavailable
+		return desktop{}, errHelperUnavailable
 	}
 	command := func(ctx context.Context, input io.Reader, into any, ready func() bool, args ...string) (bool, error) {
 		return observeInput(ctx, path, home, input, into, ready, args...)
@@ -104,9 +123,15 @@ func observeInput(parent context.Context, path, stateHome string, input io.Reade
 		return false, errHelperUnavailable
 	}
 	if err := cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return true, ctx.Err()
+		}
 		var exit *exec.ExitError
-		if errors.As(err, &exit) && uint32(exit.ExitCode()) == 0xC0000135 {
-			return true, errHelperUnavailable
+		if errors.As(err, &exit) {
+			if uint32(exit.ExitCode()) == 0xC0000135 {
+				return true, errHelperUnavailable
+			}
+			return true, helperFailure(output.buf.Bytes(), args[0])
 		}
 		return true, err
 	}
