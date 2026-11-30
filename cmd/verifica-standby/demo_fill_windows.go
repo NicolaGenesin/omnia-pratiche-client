@@ -19,6 +19,7 @@ type demoDesk struct {
 	queue  demoQueue
 	lease  *demoEnvelope
 	permit time.Time
+	log    *demoLog
 }
 
 func (d demoDesk) sameTarget() error {
@@ -54,144 +55,158 @@ func (d demoDesk) Read(ref string) (string, error) {
 
 func (d *demoDesk) AllowWrite() error {
 	if err := d.sameTarget(); err != nil {
+		d.log.note("intent_check_failed")
 		return err
 	}
 	if d.lease == nil || !time.Now().Add(12*time.Second).Before(d.lease.Expires) {
+		d.log.note("intent_check_failed")
 		return errors.New("lease expired")
+	}
+	if d.log.failed {
+		return errors.New("demo log unavailable")
+	}
+	if err := d.log.record("intent_requested"); err != nil {
+		return err
 	}
 	var err error
 	d.permit, err = d.queue.authorize(d.lease.Token)
+	if err != nil {
+		d.log.networkError(err)
+		d.log.note("intent_unconfirmed")
+	} else {
+		err = d.log.record("intent_accepted")
+	}
 	return err
 }
 
-func (d demoDesk) Write(_, value string) error {
-	s, err := d.Snapshot()
-	if err != nil {
-		return err
-	}
-	field, reason := onlyField(s, d.target, d.field)
+func (d demoDesk) Write(_, value string) bool {
+	d.log.note("write_recheck")
+	field, reason := emptyDemoField(d, d.target, d.field)
 	if reason != "" {
-		return errors.New("target preflight failed")
-	}
-	current, err := d.Read(field.ref)
-	if err != nil || current != "" {
-		return errors.New("field is no longer known empty")
+		d.log.note(demoEvent(reason))
+		return false
 	}
 	if !time.Now().Add(20 * time.Second).Before(d.permit) {
-		return errors.New("write permit expired")
+		d.log.note("write_permit_expired")
+		return false
+	}
+	if d.log.failed || d.log.record("write_started") != nil {
+		return false
 	}
 	var out any
-	return observeInput(d.path, d.home, strings.NewReader(value), &out, "set-value", field.ref, "--stdin", "--timeout-ms", "3000")
+	if observeInput(d.path, d.home, strings.NewReader(value), &out, "set-value", field.ref, "--stdin", "--timeout-ms", "3000") != nil {
+		d.log.note("write_unconfirmed")
+	} else {
+		d.log.note("write_returned")
+	}
+	return true
 }
 
-func runDemo() string {
-	path, err := helper()
-	if err != nil {
-		return "Nessuna modifica: agent-desktop.exe non valido o mancante. Estrai tutto lo ZIP."
-	}
+func runDemo() (result string) {
 	appData, err := os.UserConfigDir()
 	if err != nil {
-		return "Nessuna modifica: cartella della postazione non disponibile."
+		return "Nessuna modifica: cartella APPDATA della postazione non disponibile; impossibile avviare il log locale."
 	}
-	f, err := os.Open(filepath.Join(appData, "OmniaStep2", "station.token"))
+	dir := filepath.Join(appData, "OmniaStep2")
+	log, err := startDemoLog(dir)
 	if err != nil {
-		return "Nessuna modifica: manca il token di pc-demo in %APPDATA%\\OmniaStep2\\station.token. Non inviare il token in chat."
+		return "Nessuna modifica: impossibile avviare il log locale. Controlla che la cartella %APPDATA%\\OmniaStep2 sia scrivibile."
+	}
+	defer func() {
+		log.note("run_ended")
+		if log.failed {
+			result += "\nIl log locale potrebbe essere incompleto."
+		}
+		if result != "" {
+			result += "\n\nLog locale: incolla in Esplora file\n" + demoLogExplorer
+		}
+	}()
+	path, err := helper()
+	if err != nil {
+		log.note("helper_invalid")
+		return "Nessuna modifica: agent-desktop.exe non valido o mancante. Estrai tutto lo ZIP."
+	}
+	log.note("helper_ready")
+	f, err := os.Open(filepath.Join(dir, "station.token"))
+	if err != nil {
+		log.note("station_token_missing")
+		return "Nessuna modifica: il token di pc-demo in %APPDATA%\\OmniaStep2\\station.token manca o non è accessibile. Non inviare il token in chat."
 	}
 	b, err := io.ReadAll(io.LimitReader(f, 257))
 	_ = f.Close()
 	token := strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff"))
 	if err != nil || len(b) > 256 || !demoTokenRE.MatchString(token) {
+		log.note("station_token_invalid")
 		return "Nessuna modifica: token di postazione non valido."
 	}
+	log.note("station_token_ready")
 	home, err := os.MkdirTemp("", "omnia-demo-fill-")
 	if err != nil {
+		log.note("temp_unavailable")
 		return "Nessuna modifica: cartella temporanea non disponibile."
 	}
 	defer os.RemoveAll(home)
+	log.note("consent_waiting")
 	if message("Ascolto della coda Omnia · Richiesta #5\n\nSolo nell'ambiente DEMO di Buffetti, su Passaggio di proprietà aperto in Standby. Verrà tentato solo il campo indicato in dashboard, se è vuoto. Nessun salvataggio o invio.\n\nDopo Sì, usa Avvia prova reale nella dashboard (Richiesta #5 → Pratica). La bozza può restare dietro alle altre finestre, ma non ridotta a icona. Non cambiare la bozza durante la prova.", 0x124) != 6 {
+		log.note("consent_declined")
 		return ""
 	}
+	log.note("consent_accepted")
 	q := demoQueue{endpoint: demoEndpoint, bearer: token, client: demoHTTP()}
-	deadline := time.Now().Add(15 * time.Minute)
-	var activeUntil time.Time
-	var reason string
-	failures := 0
-	for time.Now().Before(deadline) {
-		state, field, err := q.listen()
-		if err != nil {
-			failures++
-			if failures >= 4 {
-				return "Nessuna modifica: ascolto della coda non confermato. Controlla rete, release e token di pc-demo."
-			}
-		} else {
-			failures = 0
-			switch state {
-			case "prepared": // Explicit action still required in the dashboard.
-				activeUntil = time.Time{}
-				reason = ""
-			case "queued":
-				if activeUntil.IsZero() {
-					activeUntil = time.Now().Add(75 * time.Second)
-				}
-				if d, why := readyDesk(path, home, q, field); d != nil {
-					return runClaimedDemo(d)
-				} else {
-					reason = why
-				}
-				if time.Now().After(activeUntil) {
-					return "Job non ritirato: " + reason + ". Nessuna modifica. Prima di riprovare, usa Resetta prova reale in dashboard."
-				}
-			case "leased", "writing":
-				return "Nessuna nuova modifica: la prova è già in lavorazione."
-			case "none", "no_change", "verified", "expired", "uncertain":
-				return "Nessuna nuova modifica: la demo non è più disponibile. Controlla lo stato nella dashboard."
-			}
+	return listenDemo(log, q.listen, func(field string) (func() string, demoPhase) {
+		d, reason := readyDesk(path, home, q, field, log)
+		if d == nil {
+			return nil, reason
 		}
-		time.Sleep(2 * time.Second)
-	}
-	return "Ascolto terminato senza ritirare un job. Riapri il programma per metterlo in ascolto."
+		return func() string { return runClaimedDemo(d) }, ""
+	}, time.Now, time.Sleep)
 }
 
-func readyDesk(path, home string, q demoQueue, expectedField string) (*demoDesk, string) {
+func readyDesk(path, home string, q demoQueue, expectedField string, log *demoLog) (*demoDesk, demoPhase) {
 	list, err := browse(path, home)
 	if err != nil {
-		return nil, "elenco finestre di agent-desktop non disponibile nella sessione Windows"
+		return nil, phaseInventoryFailed
 	}
 	w, reason := target(list)
 	if reason != "" {
-		return nil, reason
+		return nil, demoTargetPhase(reason)
 	}
-	d := &demoDesk{path: path, home: home, target: w, queue: q, field: expectedField}
-	s, err := d.Snapshot()
-	if err != nil {
-		return nil, "lettura della bozza di Buffetti non riuscita"
-	}
-	field, why := onlyField(s, w, expectedField)
+	d := &demoDesk{path: path, home: home, target: w, queue: q, field: expectedField, log: log}
+	_, why := emptyDemoField(d, w, expectedField)
 	if why != "" {
 		return nil, why
-	}
-	value, err := d.Read(field.ref)
-	if err != nil || value != "" {
-		return nil, fieldLabel(expectedField) + " non risulta un campo di testo vuoto e leggibile"
 	}
 	return d, ""
 }
 
 func runClaimedDemo(d *demoDesk) string {
+	if d.log.failed || d.log.record("claim_requested") != nil {
+		return "Nessuna modifica: impossibile registrare il log locale."
+	}
 	lease, j, err := d.queue.claim()
 	if err != nil {
+		d.log.networkError(err)
+		d.log.note("claim_failed")
 		return "Nessuna modifica: accesso alla coda demo non confermato. Controlla rete e postazione pc-demo."
 	}
 	if lease == nil {
+		d.log.note("claim_empty")
 		return "Nessuna modifica: nessun job #5 disponibile nella coda demo."
 	}
+	d.log.note("claim_accepted")
 	d.lease = lease
 	result, outcome := "Nessuna modifica: il campo ricevuto non coincide con quello verificato nella bozza.", "no_change"
 	if j.field() == d.field {
-		result, outcome = fillDemoResult(d, d.target, j)
+		result, outcome = fillDemoResult(d, d.target, j, d.log.note)
+	} else {
+		d.log.note("claim_field_changed")
 	}
+	d.log.note(demoEvent("finish_" + outcome))
 	if err := d.queue.finish(lease.Token, outcome); err != nil {
+		d.log.networkError(err)
+		d.log.note("finish_unconfirmed")
 		return result + "\nOmnia non ha confermato la registrazione dell’esito. Non ripetere la prova."
 	}
+	d.log.note("finish_accepted")
 	return result
 }

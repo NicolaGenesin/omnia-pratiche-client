@@ -29,9 +29,11 @@ The companion is standalone for monitoring and synthetic work without UIA. The n
 2. Lascia aperta una sola finestra di Buffetti Pratica, anche dietro altre finestre, ma non ridotta a icona. Fai doppio clic su **`Verifica-Standby.exe`** e premi **OK**. Non occorre riavviare o configurare il companion.
 3. Aspetta il verdetto e condividi solo quello. Se appare **Standby NON verificato**, non compilare. Il verificatore usa UI Automation in sola lettura: non fa screenshot, non compila, non salva, non invia dati e non legge `station.token`.
 
-### Avviare la compilazione demo in secondo piano (v0.2.10+)
+### Avviare la compilazione demo in secondo piano (v0.2.11+)
 
 Su `pc-demo` estrai tutto lo ZIP demo e apri **`Prova-Richiesta-5.exe`** nella sessione Windows interattiva. Lascia aperta la sola bozza **Passaggio di proprietà** in ambiente DEMO, con **Standby** spuntato e il campo della prova vuoto. La bozza può stare dietro al browser, ma non ridotta a icona. In dashboard premi **Richiesta #5 → Pratica → Avvia prova reale**. Il job scrive e rilegge al massimo un campo, senza salvare o inviare. **Accoda per Pratica** resta una simulazione e l'ascolto non parte automaticamente con Windows.
+
+**Se non succede nulla:** incolla `%APPDATA%\OmniaStep2\Prova-Richiesta-5.log` nella barra degli indirizzi di Esplora file e premi Invio. Il file si aggiorna durante la prova, a partire dall'avvio, prima dei controlli sul componente e sul token. Chiudilo e riaprilo per vedere le ultime righe. Sono conservati il log corrente e quello precedente, fino a 128 KiB ciascuno. I log non contengono token, valori dei campi, titoli o contenuto delle finestre. In **Richiesta #5 → Pratica** si vedono le fasi ricevute mentre la postazione è connessa e gli esiti registrati dal server. Questa release richiede il supporto `demo_listen_v3` sul server; non ripiega sul protocollo precedente.
 
 ### Synthetic connectivity demo
 

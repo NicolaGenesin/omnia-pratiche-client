@@ -8,6 +8,11 @@ SCRITTURA REALE DALLA CODA OMNIA · RICHIESTA #5 (SOLO DEMO)
 4. Dalla dashboard, apri Richiesta #5 → Pratica e premi Avvia prova reale. Buffetti può restare dietro il browser, ma non ridotto a icona. Non cambiare la bozza durante la prova.
 5. Non salvare o inviare. Condividi solo il messaggio finale. Non ripetere un tentativo non confermato.
 
+DIAGNOSTICA (v0.2.11 e successive)
+Se non succede nulla, incolla nella barra degli indirizzi di Esplora file e premi Invio:
+%APPDATA%\OmniaStep2\Prova-Richiesta-5.log
+Il log inizia all'avvio, prima dei controlli su componente e token, e si aggiorna durante la prova. Chiudi e riapri il file per vedere le nuove righe. Il log corrente e quello precedente (Prova-Richiesta-5.previous.log) hanno un limite di 128 KiB ciascuno. Non contengono token, valori dei campi, titoli delle finestre o screenshot. In Richiesta #5 → Pratica si vedono le fasi ricevute dalla postazione connessa e gli esiti registrati. La release v0.2.11 richiede una dashboard aggiornata (demo_listen_v3).
+
 Legge il token già presente in %APPDATA%\OmniaStep2\station.token e ritira via HTTPS un solo job predisposto sul VPS. Lo ZIP non contiene token o dati. Tenta una sola scrittura nel campo di testo indicato solo se univoco, vuoto e con Standby verificato; quindi rilegge il campo. Non scrive la targa, non salva, non invia la pratica e non usa screenshot. Il normale pulsante Accoda per Pratica rimane una simulazione. Non serve lanciare il companion, né configurare l'avvio automatico.
 
 SONDA SEPARATA IN SOLA LETTURA

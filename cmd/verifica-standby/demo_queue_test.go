@@ -15,21 +15,21 @@ import (
 func TestDemoQueueTLS(t *testing.T) {
 	token := "om2_" + strings.Repeat("q", 43)
 	lease := "00000000-0000-4000-8000-000000000001"
-	var calls []demoMessage
+	var calls []map[string]string
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer "+token {
 			http.Error(w, "unauthorized", 401)
 			return
 		}
-		var m demoMessage
+		var m map[string]string
 		if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
 			http.Error(w, "invalid", 400)
 			return
 		}
 		calls = append(calls, m)
 		w.Header().Set("Content-Type", "application/json")
-		switch m.Action {
-		case "demo_listen_v2":
+		switch m["action"] {
+		case "demo_listen_v3":
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "state": "prepared", "field": "vin"})
 		case "demo_claim_v2":
 			_ = json.NewEncoder(w).Encode(map[string]any{"demo": map[string]any{"lease_token": lease, "expires_at": time.Now().Add(90 * time.Second), "job": demoJob{Request: 5, Case: "passaggio_proprieta", Source: vinSource, VIN: "ZZZ00000000000000"}}})
@@ -43,7 +43,7 @@ func TestDemoQueueTLS(t *testing.T) {
 	}))
 	defer s.Close()
 	q := demoQueue{s.URL, token, s.Client()}
-	if state, field, err := q.listen(); err != nil || state != "prepared" || field != "vin" {
+	if state, field, err := q.listen(phaseStarting); err != nil || state != "prepared" || field != "vin" {
 		t.Fatal("listener heartbeat not acknowledged")
 	}
 	l, j, e := q.claim()
@@ -56,7 +56,12 @@ func TestDemoQueueTLS(t *testing.T) {
 	if e = q.finish(l.Token, "verified"); e != nil {
 		t.Fatal(e)
 	}
-	expected := []demoMessage{{Action: "demo_listen_v2"}, {Action: "demo_claim_v2"}, {Action: "demo_write", Token: lease}, {Action: "demo_finish", Token: lease, Outcome: "verified"}}
+	expected := []map[string]string{
+		{"action": "demo_listen_v3", "phase": "starting"},
+		{"action": "demo_claim_v2"},
+		{"action": "demo_write", "lease_token": lease},
+		{"action": "demo_finish", "lease_token": lease, "outcome": "verified"},
+	}
 	if !reflect.DeepEqual(calls, expected) {
 		t.Fatal("unexpected request fields or order")
 	}

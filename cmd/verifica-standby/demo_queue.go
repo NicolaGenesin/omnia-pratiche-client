@@ -17,6 +17,11 @@ const demoEndpoint = "https://omnia-pratiche.vercel.app/api/step2/client"
 var demoTokenRE = regexp.MustCompile(`^om2_[A-Za-z0-9_-]{43}$`)
 var leaseRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+var (
+	errDemoUnreachable = errors.New("demo_queue_unreachable")
+	errDemoDenied      = errors.New("demo_queue_denied")
+)
+
 type demoQueue struct {
 	endpoint, bearer string
 	client           *http.Client
@@ -31,6 +36,10 @@ type demoMessage struct {
 	Token   string `json:"lease_token,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
 }
+type demoListenMessage struct {
+	Action string    `json:"action"`
+	Phase  demoPhase `json:"phase"`
+}
 type demoAck struct {
 	OK      bool      `json:"ok"`
 	Expires time.Time `json:"expires_at"`
@@ -40,7 +49,7 @@ func demoHTTP() *http.Client {
 	return &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-func (q demoQueue) post(msg demoMessage, result any) error {
+func (q demoQueue) post(msg any, result any) error {
 	if !demoTokenRE.MatchString(q.bearer) {
 		return errors.New("station_token_invalid")
 	}
@@ -58,14 +67,17 @@ func (q demoQueue) post(msg demoMessage, result any) error {
 	req.Header.Set("Accept", "application/json")
 	res, err := q.client.Do(req)
 	if err != nil {
-		return errors.New("demo_queue_unreachable")
+		return errDemoUnreachable
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return errors.New("demo_queue_denied")
+		return errDemoDenied
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, 4097))
-	if err != nil || len(b) > 4096 || json.Unmarshal(b, result) != nil {
+	if err != nil {
+		return errDemoUnreachable
+	}
+	if len(b) > 4096 || json.Unmarshal(b, result) != nil {
 		return errors.New("demo_protocol_invalid")
 	}
 	return nil
@@ -93,13 +105,16 @@ func (q demoQueue) claim() (*demoEnvelope, demoJob, error) {
 	return &lease, job, nil
 }
 
-func (q demoQueue) listen() (string, string, error) {
+func (q demoQueue) listen(phase demoPhase) (string, string, error) {
+	if !phase.valid() {
+		return "", "", errors.New("demo_phase_invalid")
+	}
 	var reply struct {
 		OK    bool   `json:"ok"`
 		State string `json:"state"`
 		Field string `json:"field"`
 	}
-	if err := q.post(demoMessage{Action: "demo_listen_v2"}, &reply); err != nil {
+	if err := q.post(demoListenMessage{Action: "demo_listen_v3", Phase: phase}, &reply); err != nil {
 		return "", "", err
 	}
 	if !reply.OK {
@@ -109,7 +124,9 @@ func (q demoQueue) listen() (string, string, error) {
 		return "", "", errors.New("demo_field_invalid")
 	}
 	switch reply.State {
-	case "none", "prepared", "queued", "leased", "writing", "verified", "no_change", "uncertain", "expired":
+	case "none":
+		return "none", "", nil
+	case "prepared", "queued", "leased", "writing", "verified", "no_change", "uncertain", "expired":
 		return reply.State, reply.Field, nil
 	default:
 		return "", "", errors.New("demo_state_invalid")

@@ -20,11 +20,12 @@ func demoFixture() (window, snap) {
 }
 
 type demoFake struct {
-	s                           snap
-	after                       snap
-	prior, next                 string
-	readErr, writeErr, guardErr error
-	calls                       []string
+	s                 snap
+	after             snap
+	prior, next       string
+	readErr, guardErr error
+	suppressWrite     bool
+	calls             []string
 }
 
 func (f *demoFake) Snapshot() (snap, error) {
@@ -42,9 +43,12 @@ func (f *demoFake) Read(ref string) (string, error) {
 	return f.prior, f.readErr
 }
 func (f *demoFake) AllowWrite() error { f.calls = append(f.calls, "guard"); return f.guardErr }
-func (f *demoFake) Write(ref, v string) error {
+func (f *demoFake) Write(ref, v string) bool {
+	if f.suppressWrite {
+		return false
+	}
 	f.calls = append(f.calls, "write:"+ref+":"+v)
-	return f.writeErr
+	return true
 }
 
 func TestDemoSetup(t *testing.T) {
@@ -64,13 +68,13 @@ func TestDemoWritesOnceThenReadsNewRef(t *testing.T) {
 	_, a := demoFixture()
 	a.SnapshotID = "snap-2"
 	a.Tree.Children[1].Ref = "@snap-2:e4"
-	d := &demoFake{s: s, after: a, next: "Marca Fittizia", writeErr: errors.New("uncertain delivery")}
+	d := &demoFake{s: s, after: a, next: "Marca Fittizia"}
 	msg := fillDemo(d, w, demoJob{Brand: "Marca Fittizia"})
 	want := []string{"snapshot", "read:@snap-1:e9", "guard", "write:@snap-1:e9:Marca Fittizia", "snapshot", "read:@snap-2:e4"}
 	if !strings.Contains(msg, "scritta e riletta") || !reflect.DeepEqual(want, d.calls) {
 		t.Fatalf("unexpected outcome: %s %v", msg, d.calls)
 	}
-	d = &demoFake{s: s, after: a, next: "", writeErr: errors.New("uncertain delivery")}
+	d = &demoFake{s: s, after: a}
 	msg = fillDemo(d, w, demoJob{Brand: "Marca Fittizia"})
 	if !strings.Contains(msg, "tentata ma non confermata") || !reflect.DeepEqual(want, d.calls) {
 		t.Fatalf("unexpected outcome: %s %v", msg, d.calls)
@@ -95,10 +99,15 @@ func TestVINSampleOnlyWritesVIN(t *testing.T) {
 	after.SnapshotID = "snap-2"
 	after.Tree.Children = append(after.Tree.Children, node{Role: "textfield", Name: "VIN", Ref: "@snap-2:e2"})
 	d := &demoFake{s: s, after: after, next: vin}
-	msg, outcome := fillDemoResult(d, w, j)
+	log := newTestDemoLog(t)
+	msg, outcome := fillDemoResult(d, w, j, log.note)
 	want := []string{"snapshot", "read:@snap-1:e10", "guard", "write:@snap-1:e10:" + vin, "snapshot", "read:@snap-2:e2"}
 	if outcome != "verified" || strings.Contains(msg, vin) || !reflect.DeepEqual(d.calls, want) {
 		t.Fatal("VIN field, readback, or privacy failed")
+	}
+	text := readTestDemoLog(t, log)
+	if strings.Contains(text, vin) || strings.Contains(text, "@snap-") || !strings.Contains(text, "[readback_verified]") {
+		t.Fatal("readback value was logged or its status is missing")
 	}
 	for _, label := range []string{"Targa", "Numero telaio sostituito", "Marca", "Telaio rimorchio"} {
 		if matchesField("vin", label) {

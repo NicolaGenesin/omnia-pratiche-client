@@ -109,12 +109,12 @@ func demoWindow(w window) bool {
 
 type demoField struct{ ref string }
 
-func onlyField(s snap, expected window, field string) (demoField, string) {
+func onlyField(s snap, expected window, field string) (demoField, demoPhase) {
 	if s.IdentityUnproven || s.Window.ID != expected.ID || s.Window.Title != expected.Title || !snapshotRE.MatchString(s.SnapshotID) {
-		return demoField{}, "identità della finestra non confermata"
+		return demoField{}, phaseSnapshotFailed
 	}
 	if !s.Complete || s.Truncated || s.Tree.Role == "" {
-		return demoField{}, "lettura della maschera incompleta"
+		return demoField{}, phaseSnapshotFailed
 	}
 	var fields []node
 	var standby []node
@@ -125,7 +125,7 @@ func onlyField(s snap, expected window, field string) (demoField, string) {
 		n := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if n.Cut {
-			return demoField{}, "lettura incompleta"
+			return demoField{}, phaseSnapshotFailed
 		}
 		if hasState(n, "hidden", "offscreen") {
 			continue
@@ -144,74 +144,95 @@ func onlyField(s snap, expected window, field string) (demoField, string) {
 			}
 		}
 	}
-	if !isTransfer {
-		return demoField{}, "maschera Passaggio di proprietà non riconosciuta"
+	if !isTransfer || strings.Contains(title, "immatricolazione") {
+		return demoField{}, phaseWrongForm
 	}
-	if strings.Contains(title, "immatricolazione") || len(standby) != 1 || !hasState(standby[0], "checked") || hasState(standby[0], "mixed", "indeterminate", "unchecked", "disabled", "unavailable") {
-		return demoField{}, "Standby non verificato o maschera incompatibile"
+	if len(standby) != 1 || !hasState(standby[0], "checked") || hasState(standby[0], "mixed", "indeterminate", "unchecked", "disabled", "unavailable") {
+		return demoField{}, phaseStandbyUnverified
 	}
 	if len(fields) != 1 || hasState(fields[0], "disabled", "unavailable", "readonly", "read-only", "protected", "secure", "password") {
-		return demoField{}, "nessun campo di testo " + fieldLabel(field) + " univoco e utilizzabile"
+		return demoField{}, phaseFieldUnavailable
 	}
 	prefix := "@" + s.SnapshotID + ":"
 	if !strings.HasPrefix(fields[0].Ref, prefix) || !localRefRE.MatchString(strings.TrimPrefix(fields[0].Ref, prefix)) {
-		return demoField{}, "riferimento UI Automation non verificato"
+		return demoField{}, phaseFieldUnavailable
 	}
 	return demoField{fields[0].Ref}, ""
 }
 
-type demoIO interface {
+type demoReader interface {
 	Snapshot() (snap, error)
 	Read(string) (string, error)
+}
+
+func emptyDemoField(d demoReader, target window, field string) (demoField, demoPhase) {
+	s, err := d.Snapshot()
+	if err != nil {
+		return demoField{}, phaseSnapshotFailed
+	}
+	f, reason := onlyField(s, target, field)
+	if reason != "" {
+		return demoField{}, reason
+	}
+	value, err := d.Read(f.ref)
+	if err != nil {
+		return demoField{}, phaseFieldUnreadable
+	}
+	if value != "" {
+		return demoField{}, phaseFieldNotEmpty
+	}
+	return f, ""
+}
+
+type demoIO interface {
+	demoReader
 	AllowWrite() error
-	Write(string, string) error
+	Write(string, string) (attempted bool)
 }
 
 // One actual write at most; never clear, retry, click, save or submit.
 func fillDemo(d demoIO, target window, j demoJob) string {
-	msg, _ := fillDemoResult(d, target, j)
+	msg, _ := fillDemoResult(d, target, j, func(demoEvent) {})
 	return msg
 }
 
-func fillDemoResult(d demoIO, target window, j demoJob) (string, string) {
+func fillDemoResult(d demoIO, target window, j demoJob, note func(demoEvent)) (string, string) {
 	field, label, value := j.field(), fieldLabel(j.field()), j.sample()
 	if !demoWindow(target) {
+		note(demoEvent(phaseWindowUnavailable))
 		return "Nessuna modifica: Buffetti Pratica non identificato.", "no_change"
 	}
-	s, err := d.Snapshot()
-	if err != nil {
-		return "Nessuna modifica: lettura di Buffetti fallita.", "no_change"
-	}
-	f, reason := onlyField(s, target, field)
+	f, reason := emptyDemoField(d, target, field)
 	if reason != "" {
-		return "Nessuna modifica: " + reason + ".", "no_change"
-	}
-	before, err := d.Read(f.ref)
-	if err != nil {
-		return "Nessuna modifica: non posso confermare che il campo " + label + " sia vuoto.", "no_change"
-	}
-	if before == value {
-		return label + ": già uguale al dato di prova della Richiesta #5. Nessuna scrittura eseguita.", "no_change"
-	}
-	if before != "" {
-		return "Nessuna modifica: " + label + " contiene già un valore.", "no_change"
+		note(demoEvent(reason))
+		return "Nessuna modifica: " + demoLogMessages[demoEvent(reason)], "no_change"
 	}
 	if err := d.AllowWrite(); err != nil {
 		return "Nessuna modifica: bozza cambiata o autorizzazione dalla coda non confermata.", "no_change"
 	}
-	_ = d.Write(f.ref, value)
+	if !d.Write(f.ref, value) {
+		note("write_not_sent")
+		// Intent was already recorded. Do not retry or attribute a matching
+		// later value to this client when it never invoked the write helper.
+		return "Richiesta #5: scrittura non inviata dopo i controlli finali. Non ripetere la prova.", "uncertain"
+	}
 	// A CLI error may follow delivery. Always read back with a new snapshot,
 	// but never retry the write or infer success from the helper's exit code.
-	s, err = d.Snapshot()
-	if err == nil {
-		if f, reason = onlyField(s, target, field); reason == "" {
-			if after, e := d.Read(f.ref); e == nil && after == value {
-				if field == "brand" {
-					return "Richiesta #5: Marca scritta e riletta in Buffetti. Nessun salvataggio o invio eseguito dal client.", "verified"
-				}
-				return "Richiesta #5: numero di telaio scritto e riletto in Buffetti. Nessun salvataggio o invio eseguito dal client.", "verified"
-			}
+	note("readback_started")
+	s, err := d.Snapshot()
+	if err != nil {
+		note(demoEvent(phaseSnapshotFailed))
+	} else if f, reason = onlyField(s, target, field); reason != "" {
+		note(demoEvent(reason))
+	} else if after, err := d.Read(f.ref); err != nil {
+		note(demoEvent(phaseFieldUnreadable))
+	} else if after == value {
+		note("readback_verified")
+		if field == "brand" {
+			return "Richiesta #5: Marca scritta e riletta in Buffetti. Nessun salvataggio o invio eseguito dal client.", "verified"
 		}
+		return "Richiesta #5: numero di telaio scritto e riletto in Buffetti. Nessun salvataggio o invio eseguito dal client.", "verified"
 	}
+	note("readback_unconfirmed")
 	return "Richiesta #5: scrittura tentata ma non confermata. Controlla " + label + " e Standby nella bozza; non ripetere la prova e non salvare.", "uncertain"
 }
