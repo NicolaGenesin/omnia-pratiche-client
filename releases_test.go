@@ -70,9 +70,7 @@ func TestReleaseDoesNotRequireOrReadChecksumSidecar(t *testing.T) {
 func TestReleaseSelection(t *testing.T) {
 	dir := t.TempDir()
 	store := releaseStore{filepath.Join(dir, "releases")}
-	if _, err := store.launchCandidate(); err == nil {
-		t.Fatal("launched without an explicit selection")
-	}
+
 	older := makeRelease(t, dir, "v0.2.0", map[string][]byte{companionExe: fakePE(1)})
 	newer := makeRelease(t, dir, "v0.10.0", map[string][]byte{companionExe: fakePE(2)})
 	for _, p := range []string{older, newer} {
@@ -89,7 +87,7 @@ func TestReleaseSelection(t *testing.T) {
 	if selection, err := store.selection(); err != nil || selection.Selected != "" {
 		t.Fatal("installation must not activate a release")
 	}
-	// The version store remains editable as a next-start preference while the
+	// The version store remains editable as a manual preference while the
 	// worker holds its independent lock. It does not signal or stop the worker.
 	worker, err := lockInstance(dir)
 	if err != nil {
@@ -104,17 +102,14 @@ func TestReleaseSelection(t *testing.T) {
 	if sel, err := store.selection(); err != nil || sel != (releaseSelection{"v0.10.0", "v0.2.0"}) {
 		t.Fatalf("selection: %v %v", sel, err)
 	}
-	path, err := store.launchCandidate()
+	path, err := store.verifiedBinary("v0.10.0")
 	if err != nil || filepath.Base(filepath.Dir(path)) != "v0.10.0" {
-		t.Fatalf("candidate: %v %v", path, err)
+		t.Fatalf("preferred: %v %v", path, err)
 	}
 	if err := os.WriteFile(path, fakePE(7), 0600); err != nil {
 		t.Fatal(err)
 	}
-	path, err = store.launchCandidate()
-	if err != nil || filepath.Base(filepath.Dir(path)) != "v0.2.0" {
-		t.Fatalf("fallback: %v %v", path, err)
-	}
+
 	if err := store.rollback(); err != nil {
 		t.Fatal(err)
 	}

@@ -215,7 +215,7 @@ func (g *releaseWindow) reload() error {
 	if previous == "" {
 		previous = "nessuna"
 	}
-	setWindowText.Call(g.title, uintptr(unsafe.Pointer(wide("Al prossimo avvio: "+next+"     Precedente: "+previous))))
+	setWindowText.Call(g.title, uintptr(unsafe.Pointer(wide("Preferita: "+next+"     Precedente: "+previous))))
 	enableWindow.Call(g.chooseBtn, uintPtrBool(len(versions) > 0))
 	enableWindow.Call(g.rollbackBtn, uintPtrBool(sel.Previous != ""))
 	return nil
@@ -330,7 +330,7 @@ func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseW
 	}
 	defer unregisterClass.Call(uintptr(unsafe.Pointer(class)), hInstance)
 	const defaultPosition = 0x80000000
-	hwnd, _, _ := createWindow.Call(0x10000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(wide("Omnia · Versioni e polling del companion"))), 0x00CA0000, defaultPosition, defaultPosition, 600, 440, 0, 0, hInstance, 0)
+	hwnd, _, _ := createWindow.Call(0x10000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(wide("Omnia · Versioni e polling del companion "+version))), 0x00CA0000, defaultPosition, defaultPosition, 600, 440, 0, 0, hInstance, 0)
 	if hwnd == 0 {
 		return errors.New("gui_window_failed")
 	}
@@ -347,9 +347,9 @@ func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseW
 	g.title = control("STATIC", "", 0, 18, 16, 548, 25, labelID)
 	g.list = control("LISTBOX", "", wsTabstop|0x000001|0x200000|0x800000, 18, 48, 548, 166, listID) // LBS_NOTIFY, WS_VSCROLL, WS_BORDER
 	importButton := control("BUTTON", "Importa ZIP…", wsTabstop, 18, 225, 154, 32, importID)
-	g.chooseBtn = control("BUTTON", "Usa al prossimo avvio", wsTabstop, 183, 225, 194, 32, selectID)
+	g.chooseBtn = control("BUTTON", "Segna come preferita", wsTabstop, 183, 225, 194, 32, selectID)
 	g.rollbackBtn = control("BUTTON", "Torna alla precedente", wsTabstop, 388, 225, 178, 32, rollbackID)
-	note := control("STATIC", "La scelta non interrompe il companion già in esecuzione.", 0, 18, 270, 548, 22, 0)
+	note := control("STATIC", "Per cambiare versione, avvia a mano il relativo omnia-step2.exe.", 0, 18, 270, 548, 22, 0)
 	g.pollLabel = control("STATIC", "", 0, 18, 303, 548, 21, 0)
 	g.pollSlider = control("msctls_trackbar32", "", wsTabstop, 18, 325, 548, 32, pollSliderID)
 	g.pollStatus = control("STATIC", "0,5–30 s · Passo 0,5 s · Nessun riavvio", 0, 18, 366, 548, 22, 0)

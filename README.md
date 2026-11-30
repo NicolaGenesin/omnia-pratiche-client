@@ -1,104 +1,59 @@
-# Omnia Step 2 Windows companion
+# Omnia Step 2 · Companion Windows
 
-Un solo `omnia-step2.exe` per monitoraggio HTTPS, simulazione di connettività, verifica Standby e prova assistita di compilazione **in ambiente DEMO**. Lo ZIP ufficiale contiene un solo file. Il componente Vercel UI Automation è integrato e il companion lo avvia da solo; non servono eseguibili da avviare separatamente, SSH, servizi, installazioni o screenshot. Entrare in modalità di monitoraggio non abilita la scrittura in Pratica.
+Lo [ZIP Windows x64 ufficiale](https://github.com/NicolaGenesin/omnia-pratiche-client/releases) contiene un solo file: `omnia-step2.exe`. Il componente Vercel UI Automation è integrato; non serve installarlo o avviarlo a parte per la prova reale. La build non è firmata: rispetta le regole aziendali per l’esecuzione di software.
 
-**Per ora il companion si avvia solo a mano.** Non registrare attività pianificate o servizi e non eseguire `windows/install-logon-task.ps1`. L'avvio automatico all'accensione o all'accesso a Windows resta disattivato fino alla verifica del comportamento e al via libera dell'operatore.
+## Prova reale in ambiente DEMO (v0.2.13+)
 
-## Install and configure
+1. Su `pc-demo`, nella sessione interattiva dell’utente di Pratica, senza privilegi di amministratore, estrai lo ZIP ufficiale in una cartella locale e privata. Ferma eventuali versioni già in esecuzione. Il companion si avvia **solo a mano**: non creare attività pianificate o servizi. Se esiste già un’attività **Omnia Step 2 Companion**, disabilitala in **Utilità di pianificazione** quando nessun job è in corso.
+2. Per abilitare l’ascolto della prova reale, salva questa configurazione come `%APPDATA%\OmniaStep2\companion.json`. In Blocco note usa UTF-8 e **Tutti i file**, per non aggiungere `.txt`. Conserva il token di postazione esistente come unica riga di `%APPDATA%\OmniaStep2\station.token`; non incollarlo in PowerShell, in chat o nel JSON. Se manca, recuperalo nella dashboard privata della VPS, in **Step 2 · Token postazioni Windows**. Proteggi cartella e file con permessi per il solo utente autorizzato.
 
-Use a signed-in, non-elevated Windows x64 desktop user on a supported Windows 10/11 version. Use a private, local directory owned by that user; do not allow other users to modify the executable, helper directory, configuration, or token. Download the Windows x64 ZIP only from this repository's official Releases page, then extract `omnia-step2.exe` to a stable path such as `%LOCALAPPDATA%\OmniaStep2\omnia-step2.exe`. The pilot build isn't signed; follow the organization's code-signing and application-control rules rather than bypassing them.
-
-Create `%APPDATA%\OmniaStep2\companion.json` from `companion.example.json`. Set `origin` to the approved **HTTPS origin only**, e.g. `https://staging-omnia.example.org`, without a path, query, or credentials. The executable always posts to `/api/step2/client`. It rejects redirects (including same-host redirects) and uses normal Windows trust for TLS without environment proxies. Use an appropriate test station and scoped token, not a production credential for the demo.
-
-Store the station bearer as the only line of `%APPDATA%\OmniaStep2\station.token` (ASCII/UTF-8); it is `om2_` followed by exactly 43 base64url characters. The token is loaded only at process start and never passed on a command line, passed to the helper, or logged. Apply restrictive Windows ACLs to both the state directory and token. Set `token_file` only if using a different absolute local path. Other keys are `mode` (`monitor` by default), `poll_seconds` (0.5–30 in 0.5 s steps, default 10 on v0.2.2+) and optional `agent_desktop` (absolute path to the pinned executable).
-
-```powershell
-$exe = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2.exe'
-$config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
-& $exe -version
-& $exe -config $config -check  # checks locally; no VPS connection
-```
-
-### Optional read-only UIA preflight
-
-Monitoring and synthetic work do not require UIA. The optional monitor permission probe uses the existing separately configured, pinned Vercel Labs native x64 `agent-desktop` v1.3.1, not the embedded demo component. `windows/install-agent-desktop.ps1` verifies its archive and digest; if you already use it, keep the same `agent_desktop` configuration. The optional probe runs only `version` and `permissions` and does not prove that Pratica is ready.
-
-### Avviare la prova reale con il companion (v0.2.12+)
-
-1. Su `pc-demo` estrai `omnia-step2.exe` dallo **ZIP Windows x64 standard**. Chiudi le versioni precedenti del client; riutilizza il token esistente.
-2. Lascia aperta la sola bozza **Passaggio di proprietà** in ambiente DEMO, con **Standby** spuntato e il campo della prova vuoto. La bozza può stare dietro al browser ma non ridotta a icona; mantieni Windows sbloccato.
-3. In **PowerShell sul PC Windows, dalla cartella dove hai estratto il nuovo `omnia-step2.exe`**, avvia:
-
-   ```powershell
-   .\omnia-step2.exe -demo
+   ```json
+   {
+     "origin": "https://omnia-pratiche.vercel.app",
+     "mode": "pratica_demo",
+     "poll_seconds": 2
+   }
    ```
 
-4. Conferma solo se sei in DEMO; in dashboard apri **Richiesta #5 → Pratica → Avvia prova reale**. Il client può scrivere e rileggere al massimo un campo: non salva, non invia e non ritenta la scrittura. **Accoda per Pratica** resta una simulazione. La modalità `-demo` usa `%APPDATA%\OmniaStep2\station.token` e il gateway Omnia della prova, non `-config`. Impedisce l'avvio simultaneo col companion nella stessa cartella di configurazione e non opera con `HALT` attivo.
+3. Apri **PowerShell nella cartella dove hai estratto il nuovo eseguibile**, quindi avvia:
 
-**Log:** In **Richiesta #5 → Pratica → Log della prova reale** vedi il segnale e le fasi ricevute. Su Windows incolla `%APPDATA%\OmniaStep2\pratica-demo.log` in Esplora file per vedere anche gli errori precedenti alla connessione. I log non contengono token, valori dei campi, titoli o contenuto delle finestre. Usa `.\omnia-step2.exe -verify-standby` nella stessa cartella per la verifica in sola lettura e senza connessione Omnia, oppure `.\omnia-step2.exe -uia-license` per la licenza del componente integrato.
+   ```powershell
+   .\omnia-step2.exe
+   ```
 
-### Synthetic connectivity demo
+4. Lascia aperta una sola bozza **Passaggio di proprietà** di Buffetti Pratica, nell’ambiente **DEMO**, con **Standby** già selezionato e **Numero di telaio** vuoto. La finestra può stare dietro al browser ma non ridotta a icona; mantieni Windows sbloccato e non cambiare bozza durante l’esecuzione.
+5. In dashboard, apri **Pratica** nella richiesta idonea e conferma esplicitamente **Avvia prova reale**. L’avvio di PowerShell non accoda richieste e non ci sono finestre di conferma sul PC per i singoli job. Dopo l’esito il companion resta in ascolto di nuove conferme, senza riprovare il job precedente.
 
-Set `"mode": "synthetic"` explicitly with an authorized test endpoint and test station. Leave `agent_desktop` unset to test connectivity alone. Use a signed-in, unlocked Windows desktop, and issue one synthetic job on the test endpoint with `kind: "synthetic"` and `payload: {"scenario":"connectivity"}`. A successful run emits `started`, `preflight_ok`, `simulated`, `finished`, and then completes with `outcome: simulated`, `code: simulated`. The job does not touch any app or file associated with Pratica. `monitor` never claims a job; even if the helper works, it reports `pratica_unavailable` because Pratica has not been verified. A locked, disconnected or noninteractive session never claims, including in synthetic mode.
+La scrittura è reale: il companion può impostare **solo il VIN**, una sola volta, dopo aver verificato finestra, tipo di pratica, Standby e valore vuoto. Non abilita Standby, non cambia il focus, non usa screenshot o digitazione simulata, non allega, non salva e non invia. L’esito **verificato** richiede una nuova lettura UI Automation del valore; un esito **da verificare** o una mancata conferma dell’esito richiede un controllo in Pratica, **senza ripetere la scrittura**.
 
-Create a `HALT` file beside the configuration to stop claims and prevent new actions on a held lease; it still sends an unavailable heartbeat (reason `configuration`). A call already sent cannot be recalled. This local switch does not modify, disable or supersede server-side or host safety guards. For a full stop, stop the process. A missing heartbeat is not proof the PC is off.
+**Arresto:** usa **Stop** in dashboard. Prima dell’autorizzazione atomica del server, lo Stop impedisce una nuova scrittura; dopo l’autorizzazione una scrittura può essere già in corso e non può essere annullata. Per fermare localmente nuove azioni, crea il file `HALT` accanto a `companion.json` o premi **Ctrl+C**. Se il componente è già stato avviato per la scrittura, il client tenta comunque di rileggere il campo e comunicare l’esito, ma non scrive di nuovo.
 
-Lease handling is serial. The companion renews before the short synthetic sequence, bounds each request by both its timeout and the lease deadline with a two-second margin, and stops on a stale response (409). After a failure on a known, non-stale lease it waits for expiry before another claim; it never retries an ambiguous job update. The station relies on the server to atomically gate claims and handle expiry/recovery if a claim response was lost. HTTP requests time out in four seconds; the poll backs off up to 60 seconds after failures. Keep station time synchronized.
+**Log:** PowerShell mostra la versione in esecuzione, l’ID della richiesta riconosciuta, le fasi con data/ora e l’esito. La dashboard mostra le fasi ricevute. Il log locale `%APPDATA%\OmniaStep2\companion.jsonl` ruota a 4 MiB (una copia `.1`). Non ci sono VIN, token, albero UI o titoli delle finestre nei log. Un token mancante o non valido blocca l’avvio prima di ogni tentativo di connessione. Un heartbeat assente non dimostra che il PC sia spento.
 
-## Aprire il launcher v0.2.1 o successivo
+## Monitoraggio e simulazione
 
-Sul **PC Windows dove gira il companion**, accedi con lo stesso utente che lo userà e apri **PowerShell** dal menu Start, senza privilegi di amministratore. Non serve cambiare cartella: il comando usa percorsi completi.
+Il comando di avvio è lo stesso. Senza `mode`, o con `"mode": "monitor"`, il companion invia solo il proprio stato e non ritira job. `"mode": "synthetic"` abilita gli eventi simulati per il solo job `kind: "synthetic"`, `payload: {"scenario":"connectivity"}` su una postazione/istanza di test autorizzata; non scrive in Pratica né usa la coda della prova reale. Una sessione bloccata o non interattiva, oppure `HALT`, impedisce il ritiro. `companion.example.json` è un esempio di solo monitoraggio.
 
-Il comando presuppone che il launcher sia in `%LOCALAPPDATA%\OmniaStep2\omnia-step2.exe`, il percorso usato sopra. Se hai ancora la v0.2.0, estrai da uno ZIP ufficiale v0.2.1 o successivo il nuovo `omnia-step2.exe` **una sola volta**, a companion fermo. Se hai salvato il launcher con un nome diverso o usi un altro `companion.json`, modifica i due percorsi qui sotto di conseguenza.
+`origin` deve essere un’origine HTTPS senza percorso, query o credenziali: il companion usa `/api/step2/client`, rifiuta i redirect e non usa i proxy dell’ambiente. `token_file` è facoltativo e accetta un percorso locale assoluto. `agent_desktop` è un’opzione preesistente per il probe in sola lettura di monitoraggio/simulazione (`version` e `permissions`) e non sostituisce il componente integrato nella modalità reale. Il timeout HTTP è di 4 s; gli errori allungano il polling fino a 60 s. Mantieni sincronizzato l’orologio del PC.
 
-```powershell
-$launcher = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2.exe'
-$config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
-& $launcher -config $config -gui
-```
+## Intervallo di polling e importazione facoltativa
 
-## Importare una release dalla GUI
-
-1. Scarica lo **ZIP Windows x64 senza `-demo` nel nome** da [GitHub Releases](https://github.com/NicolaGenesin/omnia-pratiche-client/releases). Non serve il file `.sha256`.
-2. Nella GUI fai clic su **Importa ZIP…**, seleziona lo ZIP **senza estrarlo** e conferma.
-3. Seleziona la versione importata e fai clic su **Usa al prossimo avvio**. Non viene avviato o riavviato alcun processo. Per ripristinare la selezione precedente usa **Torna alla precedente**.
-
-Le versioni vengono installate affiancate nella cartella `releases` accanto a `companion.json`. Non occorre sostituire la cartella del launcher; configurazione, token e log restano dove sono.
-
-## Cambiare l’intervallo di polling senza riavvio (v0.2.2 o successiva)
-
-Usa **v0.2.2 o successiva sia per il launcher sia per il companion in esecuzione**. Se stai aggiornando dalla v0.2.1, a companion fermo estrai anche il nuovo `omnia-step2.exe` nel percorso del launcher e avvia manualmente la nuova versione la prima volta.
-
-Apri la GUI con `-gui` usando lo **stesso `-config`** del companion e sposta il cursore **Intervallo di polling**: da **0,5 a 30 secondi**, a passi di **0,5 secondi**. Il valore si salva da solo. Il companion aggiorna anche l'attesa già in corso, senza interrompere il job o la richiesta HTTP in esecuzione e senza anticipare un tentativo già rinviato dopo un errore. Riduci l'intervallo solo se ti serve una risposta più rapida: il valore predefinito resta **10 secondi**.
-
-La GUI salva `poll_seconds` in `poll-settings.json` accanto a `companion.json`, senza riscrivere quest'ultimo. Per tornare al valore di `companion.json`, chiudi la GUI ed elimina `poll-settings.json`. In `companion.jsonl`, cerca `poll_interval_active` all'avvio e `poll_interval_changed` per vedere il valore precedente e quello applicato, in millisecondi. Un valore non valido lascia attivo l'ultimo valido e produce `poll_interval_rejected`; il recupero produce `poll_interval_recovered`. Questi log restano sul PC Windows.
-
-## Avviare a mano la versione selezionata
-
-Quando vuoi provare il companion e non c'è già un'istanza in esecuzione, lancia questo comando da **PowerShell sullo stesso PC Windows**:
+Dalla stessa cartella, puoi aprire la GUI senza avviare il worker:
 
 ```powershell
-$launcher = Join-Path $env:LOCALAPPDATA 'OmniaStep2\omnia-step2.exe'
-$config = Join-Path $env:APPDATA 'OmniaStep2\companion.json'
-& $launcher -config $config -launch
+.\omnia-step2.exe -gui
 ```
 
-`-launch` avvia la versione selezionata senza registrare nulla in Windows. Se il binario selezionato non supera la verifica locale, il launcher prova quello precedente, se disponibile. La dashboard mostra la versione effettivamente in esecuzione, non quella appena selezionata.
+Il cursore **Intervallo di polling** va da 0,5 a 30 secondi a passi di 0,5. Salva solo `poll_seconds` nel file `poll-settings.json` accanto a `companion.json`. Il worker lo rilegge senza riavvio, senza interrompere un job o abbreviare un backoff già pianificato. Per ripristinare il valore di `companion.json`, chiudi la GUI ed elimina il file di override. Senza un intervallo impostato nella configurazione o nell’override, il valore predefinito è 10 secondi.
 
-Se su un PC è già stata configurata un'attività **Omnia Step 2 Companion**, disabilitala in **Utilità di pianificazione** prima di proseguire con le prove manuali, dopo aver verificato che non ci sia un job in corso.
+**Importa ZIP…** conserva le versioni ufficiali affiancate in `%APPDATA%\OmniaStep2\releases` senza richiedere il file `.sha256`. **Segna come preferita** e **Torna alla precedente** aggiornano solo la preferenza visibile nella GUI. Non avviano né sostituiscono il worker. Il comando senza flag avvia sempre **l’eseguibile della cartella da cui lo richiami**, indipendentemente da quella preferenza. Per aggiornare, a companion fermo estrai lo ZIP della nuova release e lancia il medesimo comando dalla nuova cartella. Non usare Git o script remoti dalla postazione.
 
-Use Git and code review on the development machine; the operating Windows PC only needs the versioned release ZIP, not Git or a GitHub write token. For a wider rollout, use an approved software-distribution channel or a signed release catalog with an approved channel, version compatibility and rollback. Do not auto-update by running `git pull` or remote scripts on the workstation.
+## Sviluppo e rilascio
 
-Local structured debug logs are `companion.jsonl` and `companion.jsonl.1` beside the configuration, rotated at 4 MiB each. Logs include timestamps, message codes and the queue job ID; they exclude source-job IDs, bearer and lease tokens, payloads, bodies, paths and raw agent output. Raw log files are not uploaded. The companion sends only allowlisted events for each active job and normalized heartbeat reasons to the VPS dashboard. If startup fails before the log opens, run in the foreground and check the fixed error code.
-
-## Develop and release
-
-From v0.2.3, a missing or empty `station.token` stops startup before any network call, exits with an error and records `startup_failed` / `token_missing` in `companion.jsonl`. In v0.2.4 and later the terminal also tells you where to get the token (**Step 2 · Token postazioni Windows** in the private VPS dashboard), the exact file path in use (including `token_file` overrides), and to start the companion again after saving the file. Never paste the token into the terminal. An unreadable or malformed token also stops startup and is logged without its contents. Check the local log: a client without a valid token cannot authenticate to send an error to the dashboard.
-
-Go standard library only. With Go 1.27.4 and Python 3 on the build host:
+Solo Go standard library. Con Go 1.27.4 e Python 3:
 
 ```sh
-go test ./...
+go test -race ./...
 go vet ./...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
 mkdir -p dist
@@ -106,6 +61,4 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldfl
 python3 scripts/package.py dev
 ```
 
-The `demo-uia` Windows job builds the pinned Vercel Labs v1.3.1 source with `windows/agent-desktop-no-autofocus.patch` (based on upstream #613), tests the Windows UIA setting and exercises the integrated command locally without credentials. `python3 scripts/stage-uia.py CHECKED_ARTIFACT_DIRECTORY` verifies and stages the helper and license. Release builds use `-tags embedded_uia` and the checked helper SHA-256 at link time. A developer build without the embedded artifact cannot run the Pratica commands. The separate optional monitor permission probe is unchanged.
-
-`go test -run TestWorker/synthetic -v` runs the synthetic test against a local TLS fixture. The tests never connect to Omnia or Pratica. `windows/test-agent-setup.ps1` checks that a tampered dependency is rejected before extraction or install. The tag-only GitHub Actions workflow tests Windows and publishes the single-executable ZIP with its SHA256. A native Windows smoke test is not verification on the real Pratica form or authorization to write.
+I test Go usano HTTPS locale con un desktop UIA simulato; non contattano Omnia né toccano Pratica. La build `dev` senza il componente integrato non può scrivere in Pratica. In release, il job Windows compila la revisione fissata di Vercel Labs `agent-desktop` v1.3.1 con la patch `windows/agent-desktop-no-autofocus.patch`, verifica il comportamento senza auto-focus e prova l’avvio dell’eseguibile **senza argomenti e senza token** su Windows. La release usa `-tags embedded_uia` e verifica il digest del componente integrato. La licenza Apache, le attribuzioni e la nota di modifica sono nel file pubblico `agent-desktop-attribution.txt` accanto allo ZIP; lo ZIP contiene solo `omnia-step2.exe`.

@@ -1,144 +1,152 @@
 package praticademo
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"reflect"
-	"strings"
 	"testing"
 )
 
-func demoFixture() (window, snap) {
+const fixtureVIN = "ZZZ00000000000000"
+
+func vinFixture() (window, snap) {
 	w := targetFixture()
 	w.Title = "Passaggio di proprietà"
 	s := snap{SnapshotID: "snap-1", Complete: true, Window: w, Tree: node{Role: "window", Children: []node{
 		{Role: "checkbox", Name: "&Standby", States: []string{"checked"}},
-		{Role: "textfield", Ref: "@snap-1:e9", Name: "Marca del veicolo:"},
+		{Role: "textfield", Ref: "@snap-1:e9", Name: "Numero di telaio:"},
+		{Role: "textfield", Ref: "@snap-1:e8", Name: "Targa"},
 	}}}
 	return w, s
 }
 
-type demoFake struct {
-	s                 snap
-	after             snap
-	prior, next       string
-	readErr, guardErr error
-	suppressWrite     bool
-	calls             []string
-}
-
-func (f *demoFake) Snapshot() (snap, error) {
-	f.calls = append(f.calls, "snapshot")
-	if len(f.calls) > 1 {
-		return f.after, nil
-	}
-	return f.s, nil
-}
-func (f *demoFake) Read(ref string) (string, error) {
-	f.calls = append(f.calls, "read:"+ref)
-	if len(f.calls) > 2 {
-		return f.next, f.readErr
-	}
-	return f.prior, f.readErr
-}
-func (f *demoFake) AllowWrite() error { f.calls = append(f.calls, "guard"); return f.guardErr }
-func (f *demoFake) Write(ref, v string) bool {
-	if f.suppressWrite {
-		return false
-	}
-	f.calls = append(f.calls, "write:"+ref+":"+v)
-	return true
-}
-
-func TestDemoSetup(t *testing.T) {
-	const job = `{"request_id":5,"case_type":"passaggio_proprieta","source":"certificato_conformita","brand":"Marchio Fittizio"}`
-	if _, err := readDemoJob(strings.NewReader(job)); err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []string{strings.Replace(job, "5", "6", 1), strings.Replace(job, "certificato_conformita", "libretto", 1), strings.Replace(job, "Marchio Fittizio", "X12345", 1), strings.TrimSuffix(job, "}") + `,"extra":true}`, job + job} {
-		if _, err := readDemoJob(strings.NewReader(bad)); err == nil {
-			t.Fatal("accepted invalid payload")
-		}
-	}
-}
-
-func TestDemoWritesOnceThenReadsNewRef(t *testing.T) {
-	w, s := demoFixture()
-	_, a := demoFixture()
-	a.SnapshotID = "snap-2"
-	a.Tree.Children[1].Ref = "@snap-2:e4"
-	d := &demoFake{s: s, after: a, next: "Marca Fittizia"}
-	msg := fillDemo(d, w, demoJob{Brand: "Marca Fittizia"})
-	want := []string{"snapshot", "read:@snap-1:e9", "guard", "write:@snap-1:e9:Marca Fittizia", "snapshot", "read:@snap-2:e4"}
-	if !strings.Contains(msg, "scritta e riletta") || !reflect.DeepEqual(want, d.calls) {
-		t.Fatalf("unexpected outcome: %s %v", msg, d.calls)
-	}
-	d = &demoFake{s: s, after: a}
-	msg = fillDemo(d, w, demoJob{Brand: "Marca Fittizia"})
-	if !strings.Contains(msg, "tentata ma non confermata") || !reflect.DeepEqual(want, d.calls) {
-		t.Fatalf("unexpected outcome: %s %v", msg, d.calls)
-	}
-}
-
-func TestVINSampleOnlyWritesVIN(t *testing.T) {
-	const vin = "ZZZ00000000000000"
-	const raw = `{"request_id":5,"case_type":"passaggio_proprieta","source":"carta_circolazione","vin":"` + vin + `"}`
-	j, err := readDemoJob(strings.NewReader(raw))
-	if err != nil || j.field() != "vin" || j.sample() != vin {
-		t.Fatal("VIN sample invalid")
-	}
-	for _, bad := range []string{strings.Replace(raw, vin, "IZZZ0000000000000", 1), strings.Replace(raw, vin, strings.ToLower(vin), 1), strings.Replace(raw, "carta_circolazione", "certificato_conformita", 1), strings.TrimSuffix(raw, "}") + `,"brand":"Test"}`} {
-		if _, err := readDemoJob(strings.NewReader(bad)); err == nil {
-			t.Fatal("invalid sample accepted")
-		}
-	}
-	w, s := demoFixture()
-	_, after := demoFixture()
-	s.Tree.Children = append(s.Tree.Children, node{Role: "textfield", Name: "Numero di telaio", Ref: "@snap-1:e10"}, node{Role: "textfield", Name: "Targa", Ref: "@snap-1:e11"})
-	after.SnapshotID = "snap-2"
-	after.Tree.Children = append(after.Tree.Children, node{Role: "textfield", Name: "VIN", Ref: "@snap-2:e2"})
-	d := &demoFake{s: s, after: after, next: vin}
-	log := newTestDemoLog(t)
-	msg, outcome := fillDemoResult(d, w, j, log.note)
-	want := []string{"snapshot", "read:@snap-1:e10", "guard", "write:@snap-1:e10:" + vin, "snapshot", "read:@snap-2:e2"}
-	if outcome != "verified" || strings.Contains(msg, vin) || !reflect.DeepEqual(d.calls, want) {
-		t.Fatal("VIN field, readback, or privacy failed")
-	}
-	text := readTestDemoLog(t, log)
-	if strings.Contains(text, vin) || strings.Contains(text, "@snap-") || !strings.Contains(text, "[readback_verified]") {
-		t.Fatal("readback value was logged or its status is missing")
-	}
-	for _, label := range []string{"Targa", "Numero telaio sostituito", "Marca", "Telaio rimorchio"} {
-		if matchesField("vin", label) {
-			t.Fatal("unsafe field matched", label)
-		}
-	}
-}
-
-func TestDemoFailsBeforeAnyWrite(t *testing.T) {
+func TestVINSelectionFailClosed(t *testing.T) {
 	for _, tc := range []struct {
-		label  string
-		change func(*window, *demoFake)
+		name   string
+		phase  Phase
+		change func(*snap)
 	}{
-		{"non Buffetti", func(w *window, f *demoFake) { w.App = "Notepad" }},
-		{"wrong case", func(w *window, f *demoFake) { w.Title = "Nuova immatricolazione"; f.s.Window.Title = w.Title }},
-		{"wrong window", func(w *window, f *demoFake) { f.s.Window.ID = "w-44" }},
-		{"incomplete", func(w *window, f *demoFake) { f.s.Truncated = true }},
-		{"standby not checked", func(w *window, f *demoFake) { f.s.Tree.Children[0].States = nil }},
-		{"multiple standby", func(w *window, f *demoFake) { f.s.Tree.Children = append(f.s.Tree.Children, f.s.Tree.Children[0]) }},
-		{"multiple fields", func(w *window, f *demoFake) { f.s.Tree.Children = append(f.s.Tree.Children, f.s.Tree.Children[1]) }},
-		{"not a text input", func(w *window, f *demoFake) { f.s.Tree.Children[1].Role = "combobox" }},
-		{"stale ref", func(w *window, f *demoFake) { f.s.Tree.Children[1].Ref = "@stale:e9" }},
-		{"not empty", func(w *window, f *demoFake) { f.prior = "esistente" }},
-		{"not readable", func(w *window, f *demoFake) { f.readErr = errors.New("not readable") }},
-		{"guard failed", func(w *window, f *demoFake) { f.guardErr = errors.New("guard failed") }},
+		{"wrong window", SnapshotFailed, func(s *snap) { s.Window.ID = "w-43" }},
+		{"unknown identity", SnapshotFailed, func(s *snap) { s.IdentityUnproven = true }},
+		{"incomplete", SnapshotFailed, func(s *snap) { s.Truncated = true }},
+		{"wrong case", WrongForm, func(s *snap) { s.Window.Title = "Nuova immatricolazione" }},
+		{"not checked", StandbyUnverified, func(s *snap) { s.Tree.Children[0].States = nil }},
+		{"mixed check", StandbyUnverified, func(s *snap) { s.Tree.Children[0].States = []string{"checked", "mixed"} }},
+		{"ambiguous standby", StandbyUnverified, func(s *snap) { s.Tree.Children = append(s.Tree.Children, s.Tree.Children[0]) }},
+		{"ambiguous VIN", FieldUnavailable, func(s *snap) { s.Tree.Children = append(s.Tree.Children, s.Tree.Children[1]) }},
+		{"wrong control", FieldUnavailable, func(s *snap) { s.Tree.Children[1].Role = "combobox" }},
+		{"stale ref", FieldUnavailable, func(s *snap) { s.Tree.Children[1].Ref = "@stale:e9" }},
+		{"read-only", FieldUnavailable, func(s *snap) { s.Tree.Children[1].States = []string{"readonly"} }},
+		{"field not visible", FieldUnavailable, func(s *snap) { s.Tree.Children[1].States = []string{"offscreen"} }},
 	} {
-		t.Run(tc.label, func(t *testing.T) {
-			w, s := demoFixture()
-			f := &demoFake{s: s}
-			tc.change(&w, f)
-			out := fillDemo(f, w, demoJob{Brand: "Marca Fittizia"})
-			if !strings.HasPrefix(out, "Nessuna modifica") || strings.Contains(strings.Join(f.calls, ","), "write") {
-				t.Fatalf("unexpected %s %v", out, f.calls)
+		t.Run(tc.name, func(t *testing.T) {
+			w, s := vinFixture()
+			tc.change(&s)
+			if tc.phase == WrongForm {
+				w = s.Window
+			}
+			if _, got := onlyVIN(s, w); got != tc.phase {
+				t.Fatalf("got %q, want %q", got, tc.phase)
+			}
+		})
+	}
+	for _, name := range []string{"Targa", "Numero telaio sostituito", "Marca", "Telaio rimorchio"} {
+		if matchesVIN(name) {
+			t.Fatal("unsafe field matched", name)
+		}
+	}
+}
+
+func TestDraftCommandsAndLiveReadback(t *testing.T) {
+	for _, scenario := range []string{"verified despite helper error", "blocked", "failed start", "changed window", "not empty", "unreadable", "reused snapshot"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := context.Background()
+			w, before := vinFixture()
+			_, after := vinFixture()
+			if scenario != "reused snapshot" {
+				after.SnapshotID = "snap-2"
+				after.Tree.Children[1].Ref = "@snap-2:e4"
+			}
+			var ops []string
+			started := false
+			lists := 0
+			d := desktop{command: func(_ context.Context, input io.Reader, out any, permit func() bool, args ...string) (bool, error) {
+				ops = append(ops, args[0])
+				s := before
+				if started {
+					s = after
+				}
+				var payload any
+				switch args[0] {
+				case "list-windows":
+					lists++
+					current := w
+					if scenario == "changed window" && lists == 4 {
+						current.Instance = "reopened"
+					}
+					payload = []window{current}
+				case "snapshot":
+					if !reflect.DeepEqual(args[1:], []string{"--window-id", w.ID, "--timeout-ms", "10000"}) {
+						t.Fatal("not a targeted background snapshot")
+					}
+					payload = s
+				case "get":
+					if !reflect.DeepEqual(args[1:], []string{s.Tree.Children[1].Ref, "--property", "value"}) {
+						t.Fatal("not a fresh VIN reference")
+					}
+					value := ""
+					if started || scenario == "not empty" {
+						value = fixtureVIN
+					}
+					m := map[string]string{"ref": args[1], "property": "value", "value": value}
+					if scenario == "unreadable" {
+						delete(m, "value")
+					}
+					payload = m
+				case "set-value":
+					if permit == nil || started || !reflect.DeepEqual(args[1:], []string{"@snap-1:e9", "--stdin", "--timeout-ms", "3000"}) {
+						t.Fatal("bad or repeated write command")
+					}
+					if data, err := io.ReadAll(input); err != nil || string(data) != fixtureVIN {
+						t.Fatal("VIN not delivered exactly on stdin")
+					}
+					if !permit() || scenario == "failed start" {
+						return false, errors.New("not started")
+					}
+					started = true
+					return true, errors.New("helper reported failure after sending write")
+				default:
+					t.Fatalf("unexpected command: %s", args[0])
+				}
+				b, err := json.Marshal(payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return true, json.Unmarshal(b, out)
+			}}
+			target, why := d.Select(ctx)
+			if why != "" {
+				t.Fatal(why)
+			}
+			why = target.CheckEmptyVIN(ctx)
+			wantPhase := map[string]Phase{"changed window": WindowUnavailable, "not empty": FieldNotEmpty, "unreadable": FieldUnreadable}[scenario]
+			if why != wantPhase {
+				t.Fatalf("invalid preflight: %q, want %q", why, wantPhase)
+			}
+			wantStarted := wantPhase == "" && scenario != "blocked" && scenario != "failed start"
+			if got := target.TrySetVIN(ctx, fixtureVIN, func() bool { return scenario != "blocked" }); got != wantStarted || started != wantStarted {
+				t.Fatal("incorrect invocation disposition")
+			}
+			if wantStarted {
+				if verified := target.VerifyVIN(ctx, fixtureVIN); verified != (scenario != "reused snapshot") {
+					t.Fatal("incorrect readback disposition")
+				}
+			}
+			prior := len(ops)
+			if target.TrySetVIN(ctx, fixtureVIN, func() bool { return true }) || len(ops) != prior {
+				t.Fatal("second invocation or use of an invalid reference")
 			}
 		})
 	}

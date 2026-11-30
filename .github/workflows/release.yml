@@ -81,13 +81,27 @@ jobs:
           go test -tags embedded_uia -ldflags $ld ./internal/praticademo
           $exe = Join-Path $env:RUNNER_TEMP 'omnia-step2.exe'
           go build -tags embedded_uia -ldflags $ld -o $exe .
-          if ((& $exe -version) -ne $env:GITHUB_REF_NAME) { throw 'Version flag failed' }
-          if (!((& $exe -uia-license) -match 'Apache License')) { throw 'Embedded license missing' }
-          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'omnia-demo-empty-appdata'
-          $out = & $exe -demo
-          if (!($out -match 'station\.token')) { throw 'Demo did not reach missing-token gate' }
-          $log = Get-Content -Raw (Join-Path $env:APPDATA 'OmniaStep2/pratica-demo.log')
-          if ($log -notmatch '\[helper_ready\]' -or $log -notmatch '\[station_token_missing\]' -or $log -match '\[consent_waiting\]') { throw 'Unexpected integrated demo startup' }
+          $appData = Join-Path $env:RUNNER_TEMP ('omnia-bare-' + [guid]::NewGuid())
+          $state = Join-Path $appData 'OmniaStep2'
+          New-Item -ItemType Directory -Path $state | Out-Null
+          '{"origin":"https://omnia.example.invalid","mode":"pratica_demo","poll_seconds":2}' |
+            Set-Content -Encoding utf8 (Join-Path $state 'companion.json')
+          $start = [Diagnostics.ProcessStartInfo]::new($exe)
+          $start.UseShellExecute = $false
+          $start.RedirectStandardOutput = $true
+          $start.RedirectStandardError = $true
+          $start.Environment['APPDATA'] = $appData
+          $proc = [Diagnostics.Process]::Start($start) # Bare invocation, no flags
+          try {
+            $stdout = $proc.StandardOutput.ReadToEndAsync()
+            $stderr = $proc.StandardError.ReadToEndAsync()
+            if (!$proc.WaitForExit(10000)) { $proc.Kill($true); throw 'Bare CLI failed to exit before listening' }
+            if ($proc.ExitCode -ne 1 -or $stderr.Result -notmatch 'token_missing' -or $stderr.Result -notmatch 'station\.token' -or $stdout.Result -notmatch 'startup_failed') {
+              throw 'Bare CLI did not visibly stop at the missing-token gate'
+            }
+          } finally { $proc.Dispose() }
+          $log = Get-Content -Raw (Join-Path $state 'companion.jsonl') | ConvertFrom-Json
+          if ($log.msg -ne 'startup_failed' -or $log.code -ne 'token_missing' -or $log.version -ne $env:GITHUB_REF_NAME) { throw 'Unexpected bare CLI startup log' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checked-demo-uia
@@ -124,4 +138,4 @@ jobs:
         run: |
           flags=()
           if [[ "$GITHUB_REF_NAME" == v0.* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.sha256 --verify-tag --generate-notes "${flags[@]}"
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.sha256 dist/agent-desktop-attribution.txt --verify-tag --generate-notes "${flags[@]}"

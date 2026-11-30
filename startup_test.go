@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
+
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,11 +18,8 @@ import (
 )
 
 func TestTokenStartupProcess(t *testing.T) {
-	if path := os.Getenv("OMNIA_TEST_STARTUP_CONFIG"); path != "" {
-		os.Args = []string{"omnia-step2", "-config", path}
-		if os.Getenv("OMNIA_TEST_STARTUP_CHECK") == "true" {
-			os.Args = append(os.Args, "-check")
-		}
+	if os.Getenv("OMNIA_TEST_STARTUP") == "1" {
+		os.Args = []string{"omnia-step2"}
 		main()
 		os.Exit(0)
 	}
@@ -33,19 +30,23 @@ func TestTokenStartupProcess(t *testing.T) {
 	}))
 	defer srv.Close()
 	for _, trial := range []struct {
-		name, code, content  string
-		write, custom, check bool
+		name, code, content string
+		write, custom       bool
 	}{
 		{name: "missing", code: "token_missing"},
 		{name: "empty", code: "token_missing", write: true, content: "\n"},
-		{name: "custom path with spaces and check mode", code: "token_missing", custom: true, check: true},
+		{name: "custom token path with spaces", code: "token_missing", custom: true},
 		{name: "malformed", code: "invalid_token_format", write: true, content: "NEVER_LOG_ME"},
 	} {
 		t.Run(trial.name, func(t *testing.T) {
-			dir := t.TempDir()
+			base := t.TempDir()
+			dir := filepath.Join(base, "OmniaStep2")
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
 			cfg := filepath.Join(dir, "companion.json")
 			tokenPath := filepath.Join(dir, "station.token")
-			input := fileConfig{Origin: srv.URL}
+			input := fileConfig{Origin: srv.URL, Mode: "pratica_demo", PollSeconds: 2}
 			if trial.custom {
 				tokenPath = filepath.Join(dir, "custom tokens", "custom.token")
 				input.TokenFile = tokenPath
@@ -65,7 +66,7 @@ func TestTokenStartupProcess(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestTokenStartupProcess$")
-			cmd.Env = append(os.Environ(), "OMNIA_TEST_STARTUP_CONFIG="+cfg, "OMNIA_TEST_STARTUP_CHECK="+strconv.FormatBool(trial.check))
+			cmd.Env = append(os.Environ(), "OMNIA_TEST_STARTUP=1", "APPDATA="+base, "XDG_CONFIG_HOME="+base)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			if err := cmd.Run(); err == nil {
@@ -91,5 +92,19 @@ func TestTokenStartupProcess(t *testing.T) {
 	}
 	if calls.Load() != 0 {
 		t.Fatal("an invalid token permitted a network request")
+	}
+}
+
+func TestPublicCLI(t *testing.T) {
+	if gui, err := parseCLI(nil); gui || err != nil {
+		t.Fatal("bare executable did not select foreground worker")
+	}
+	if gui, err := parseCLI([]string{"-gui"}); !gui || err != nil {
+		t.Fatal("native GUI argument rejected")
+	}
+	for _, args := range [][]string{{"-demo"}, {"-verify-standby"}, {"-uia-license"}, {"-config", "x"}, {"-version"}, {"-launch"}, {"-check"}, {"-import-release", "x"}, {"-list-releases"}, {"-select-release", "x"}, {"-rollback-release"}, {"--gui"}, {"-GUI"}, {"-gui=true"}, {"-gui", "-gui"}, {"-gui", "x"}, {"-h"}, {"--help"}, {"--"}, {"x"}} {
+		if _, err := parseCLI(args); err == nil {
+			t.Fatalf("accepted unsupported arguments: %q", args)
+		}
 	}
 }

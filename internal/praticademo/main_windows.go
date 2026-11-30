@@ -7,30 +7,18 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 
-	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 )
 
 // Set at link time from the tested Windows build. An unpinned build refuses it.
 var expectedHelper string
-
-var user32 = syscall.NewLazyDLL("user32.dll")
-var dialog = user32.NewProc("MessageBoxW")
-
-func wide(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
-func message(text string, flags uintptr) uintptr {
-	r, _, _ := dialog.Call(0, uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide("Omnia Step 2 · Pratica"))), flags)
-	return r
-}
 
 func helper(home string) (string, error) {
 	if len(embeddedHelper) == 0 || len(embeddedHelper) > 16<<20 {
@@ -66,20 +54,39 @@ func (b *bounded) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-func observe(path, stateHome string, into any, args ...string) error {
-	return observeInput(path, stateHome, nil, into, args...)
+// OpenUI prepares the checked embedded helper. No desktop action is taken
+// until the listener has received a confirmed candidate from the dashboard.
+func OpenUI() (UI, error) {
+	if _, err := License(); err != nil {
+		return nil, errHelperUnavailable
+	}
+	home, err := os.MkdirTemp("", "omnia-pratica-uia-")
+	if err != nil {
+		return nil, errHelperUnavailable
+	}
+	cleanup := func() { _ = os.RemoveAll(home) }
+	path, err := helper(home)
+	if err != nil {
+		cleanup()
+		return nil, errHelperUnavailable
+	}
+	command := func(ctx context.Context, input io.Reader, into any, ready func() bool, args ...string) (bool, error) {
+		return observeInput(ctx, path, home, input, into, ready, args...)
+	}
+	return desktop{command: command, cleanup: cleanup}, nil
 }
 
-func observeInput(path, stateHome string, input io.Reader, into any, args ...string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
+func observeInput(parent context.Context, path, stateHome string, input io.Reader, into any, ready func() bool, args ...string) (bool, error) {
+	ctx, cancel := context.WithTimeout(parent, 18*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = filepath.Dir(path)
 	cmd.Stdin = input
-	for _, v := range os.Environ() {
-		k, _, _ := strings.Cut(v, "=")
-		if !strings.HasPrefix(strings.ToUpper(k), "AGENT_DESKTOP_") && !strings.EqualFold(k, "RUST_LOG") {
-			cmd.Env = append(cmd.Env, v)
+	// Do not inherit arbitrary credentials or flags that could change the
+	// helper's behavior. Its only state directory is this private run folder.
+	for _, key := range []string{"SystemRoot", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP"} {
+		if val, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+val)
 		}
 	}
 	cmd.Env = append(cmd.Env, "AGENT_DESKTOP_HOME="+stateHome)
@@ -88,76 +95,20 @@ func observeInput(path, stateHome string, input io.Reader, into any, args ...str
 	cmd.Stdout = output
 	cmd.Stderr = io.Discard
 	cmd.WaitDelay = time.Second
-	if err := cmd.Run(); err != nil {
-		return err
+	// This is the last local check. If not authorized, do not even start the
+	// helper; on a failed Start there was no invocation to read back.
+	if (ready != nil && !ready()) || ctx.Err() != nil {
+		return false, errors.New("local_guard_blocked")
 	}
-	return decodeResponse(output.buf.Bytes(), args[0], into)
-}
-
-func browse(path, stateHome string) ([]window, error) {
-	var list []window
-	if err := observe(path, stateHome, &list, "list-windows"); err != nil {
-		return nil, err
+	if err := cmd.Start(); err != nil {
+		return false, errHelperUnavailable
 	}
-	if list == nil {
-		return nil, errors.New("missing window inventory")
-	}
-	return list, nil
-}
-
-const windowChanged = "Standby NON verificato (F06): non posso confermare l’identità della finestra letta. Lascia aperta la maschera e riprova."
-
-func currentTarget(path, home string, expected window) error {
-	list, err := browse(path, home)
-	if err != nil {
-		return err
-	}
-	w, reason := target(list)
-	if reason != "" || !sameWindow(w, expected) {
-		return errors.New("target changed")
-	}
-	return nil
-}
-
-func verify() string {
-	stateHome, err := os.MkdirTemp("", "omnia-standby-")
-	if err != nil {
-		return "Standby NON verificato: cartella temporanea non disponibile."
-	}
-	defer os.RemoveAll(stateHome)
-	path, err := helper(stateHome)
-	if err != nil {
-		return "Standby NON verificato: componente UI Automation integrato non disponibile. Usa lo ZIP ufficiale di omnia-step2.exe."
-	}
-	if message("Controllo in sola lettura: nessun clic nel gestionale, nessuna compilazione o salvataggio.\n\nLascia aperta una sola finestra di Buffetti Pratica, anche dietro le altre finestre ma non ridotta a icona.", 0x41) != 1 {
-		return ""
-	}
-	list, err := browse(path, stateHome)
-	if err != nil {
+	if err := cmd.Wait(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && uint32(exit.ExitCode()) == 0xC0000135 {
-			return "Standby NON verificato (F07): manca una libreria richiesta da agent-desktop. Chiedi all’amministratore di verificare il runtime Microsoft Visual C++ x64."
+			return true, errHelperUnavailable
 		}
-		return "Standby NON verificato (F01): agent-desktop non ha restituito l’elenco delle finestre. Usa la stessa sessione Windows di Buffetti e controlla che il sistema non blocchi il componente incluso."
+		return true, err
 	}
-	initial, reason := target(list)
-	if reason != "" {
-		return "Standby NON verificato (F02): " + reason + ". Non procedere con la compilazione."
-	}
-	var out snap
-	if observe(path, stateHome, &out, "snapshot", "--window-id", initial.ID, "--timeout-ms", "10000") != nil {
-		return "Standby NON verificato (F05): lettura UI Automation fallita. Controlla che il gestionale e il verificatore siano nella stessa sessione Windows."
-	}
-	if currentTarget(path, stateHome, initial) != nil || out.IdentityUnproven || out.Window.ID != initial.ID || out.Window.Title != initial.Title {
-		return windowChanged
-	}
-	return status(out.Complete && !out.Truncated, out.Tree)
+	return true, decodeResponse(output.buf.Bytes(), args[0], into)
 }
-
-// RunDemo runs the same attended writer inside the companion process.
-func RunDemo(acquire func(string) (func(), error), ready func(string) bool) (string, error) {
-	return runDemo(acquire, ready), nil
-}
-
-// VerifyStandby is local and read-only; it does not read the station token.
-func VerifyStandby() (string, error) { return verify(), nil }

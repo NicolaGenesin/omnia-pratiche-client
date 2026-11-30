@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -60,9 +61,8 @@ func loadConfig(path string) (config, error) {
 		return config{}, errors.New("config_read")
 	}
 	cfg := config{dir: filepath.Dir(abs)}
-	d := json.NewDecoder(strings.NewReader(strings.TrimPrefix(string(data), "\ufeff")))
-	d.DisallowUnknownFields()
-	if d.Decode(&cfg.fileConfig) != nil || d.Decode(new(any)) != io.EOF {
+	data = bytes.TrimPrefix(data, []byte("\ufeff"))
+	if !objectKeys(data, false, "origin", "mode", "token_file", "agent_desktop", "poll_seconds") || json.Unmarshal(data, &cfg.fileConfig) != nil {
 		return config{}, errors.New("config_json")
 	}
 	u, err := url.Parse(cfg.Origin)
@@ -74,7 +74,7 @@ func loadConfig(path string) (config, error) {
 	switch cfg.Mode {
 	case "":
 		cfg.Mode = "monitor"
-	case "monitor", "synthetic":
+	case "monitor", "synthetic", "pratica_demo":
 	default:
 		return config{}, errors.New("unsupported_mode")
 	}

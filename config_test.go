@@ -26,6 +26,21 @@ func TestConfig(t *testing.T) {
 	if err != nil || c.endpoint != "https://omnia.test:444"+apiPath || c.Mode != "monitor" || c.TokenFile != filepath.Join(dir, "station.token") {
 		t.Fatalf("default monitor config failed: %v", err)
 	}
+	write(map[string]any{"origin": "https://omnia.test", "mode": "pratica_demo", "poll_seconds": 2})
+	if c, err = loadConfig(file); err != nil || c.Mode != "pratica_demo" || c.poll != 2*time.Second || c.TokenFile != filepath.Join(dir, "station.token") {
+		t.Fatalf("explicit real mode config failed: %v", err)
+	}
+	for _, bad := range []string{
+		`{"origin":"https://omnia.test","mode":"monitor","mode":"pratica_demo"}`,
+		`{"origin":"https://omnia.test","Mode":"pratica_demo"}`,
+	} {
+		if err := os.WriteFile(file, []byte(bad), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadConfig(file); err == nil {
+			t.Fatal("accepted ambiguous opt-in")
+		}
+	}
 	for _, want := range []time.Duration{500 * time.Millisecond, time.Second, 1500 * time.Millisecond, 30 * time.Second} {
 		write(map[string]any{"origin": "https://omnia.test", "poll_seconds": want.Seconds()})
 		if c, err = loadConfig(file); err != nil || c.poll != want {

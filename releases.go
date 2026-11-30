@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -315,44 +314,4 @@ func (s releaseStore) install(archive string) (string, error) {
 		return "", err
 	}
 	return version, nil
-}
-
-func (s releaseStore) launchCandidate() (string, error) {
-	sel, err := s.selection()
-	if err != nil {
-		return "", err
-	}
-	if sel.Selected == "" {
-		return "", errors.New("no_selected_release")
-	}
-	path, err := s.verifiedBinary(sel.Selected)
-	if err != nil && sel.Previous != "" {
-		return s.verifiedBinary(sel.Previous)
-	}
-	return path, err
-}
-
-// Never replace or stop a running worker. Fall back only during package
-// validation, before a worker could have acquired a lease.
-func (s releaseStore) launch(config string) error {
-	var cmd *exec.Cmd
-	if err := s.withLock(func() error {
-		path, err := s.launchCandidate()
-		if err != nil {
-			return err
-		}
-		cmd = exec.Command(path, "-config", config)
-		configureAgentProcess(cmd)
-		cmd.Stderr = os.Stderr
-		if err = cmd.Start(); err != nil {
-			return errors.New("release_start_failed")
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	if cmd.Wait() != nil {
-		return errors.New("release_exited_with_error")
-	}
-	return nil
 }

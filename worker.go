@@ -62,7 +62,7 @@ func (w *worker) tick(ctx context.Context) error {
 	j, err := w.api.claim(ctx)
 	if j != nil {
 		w.holdUntil = j.Expires
-		w.log.Debug("claim", "job_id", j.ID)
+		w.log.Info("claim", "job_id", j.ID)
 	}
 	if err != nil || j == nil {
 		return err

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
-
-	"omnia-step2-client/internal/praticademo"
 )
 
 var version = "dev"
@@ -70,7 +67,7 @@ func (l *rotatingLog) close() {
 
 func main() {
 	if err := start(); err != nil {
-		fmt.Fprintln(os.Stderr, "omnia-step2:", err)
+		fmt.Fprintf(os.Stderr, "omnia-step2 %s: %v\n", version, err)
 		var missing *missingStationToken
 		if errors.As(err, &missing) {
 			printTokenSetup(os.Stderr, missing.path)
@@ -101,128 +98,45 @@ func printTokenSetup(out io.Writer, path string) {
 	fmt.Fprintln(out, "3. Esegui di nuovo il comando di avvio manuale del companion.")
 }
 
+// parseCLI deliberately accepts exactly the documented spellings.
+func parseCLI(args []string) (bool, error) {
+	if len(args) == 0 {
+		return false, nil
+	}
+	if len(args) == 1 && args[0] == "-gui" {
+		return true, nil
+	}
+	return false, errors.New(`invalid_arguments: usa .\omnia-step2.exe oppure .\omnia-step2.exe -gui`)
+}
+
 func start() error {
-	fs := flag.NewFlagSet("omnia-step2", flag.ContinueOnError)
-	conf := fs.String("config", "", "path to companion JSON configuration")
-	showVersion := fs.Bool("version", false, "print the companion version and exit")
-	demo := fs.Bool("demo", false, "listen for the attended Pratica demo on pc-demo")
-	verifyStandby := fs.Bool("verify-standby", false, "verify Pratica Standby locally without writing or connecting to Omnia")
-	uiaLicense := fs.Bool("uia-license", false, "print the embedded UI Automation component license")
-	check := fs.Bool("check", false, "check local configuration and readiness without contacting Omnia")
-	gui := fs.Bool("gui", false, "open the Windows release picker and polling settings")
-	launch := fs.Bool("launch", false, "run the selected local release")
-	importRelease := fs.String("import-release", "", "import a local release ZIP")
-	listReleases := fs.Bool("list-releases", false, "list local releases and selection")
-	selectRelease := fs.String("select-release", "", "select local release for the next start")
-	rollbackRelease := fs.Bool("rollback-release", false, "select the previous local release")
-	if err := fs.Parse(os.Args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return errors.New("invalid_arguments")
-	}
-	if fs.NArg() != 0 {
-		return errors.New("unexpected_arguments")
-	}
-	modes := 0
-	for _, active := range []bool{*demo, *verifyStandby, *uiaLicense, *check, *showVersion, *gui, *launch, *listReleases, *rollbackRelease, *importRelease != "", *selectRelease != ""} {
-		if active {
-			modes++
-		}
-	}
-	if modes > 1 {
-		return errors.New("conflicting_modes")
-	}
-	if *showVersion {
-		fmt.Println(version)
-		return nil
-	}
-	if *demo || *verifyStandby || *uiaLicense {
-		if *conf != "" {
-			return errors.New("config_not_used_for_pratica_commands")
-		}
-		var result string
-		var err error
-		switch {
-		case *demo:
-			fmt.Println(`Omnia Step 2 · Prova reale #5 · Log: %APPDATA%\OmniaStep2\pratica-demo.log`)
-			result, err = praticademo.RunDemo(func(dir string) (func(), error) {
-				lock, err := lockInstance(dir)
-				if err != nil {
-					return nil, err
-				}
-				return func() { _ = lock.Close() }, nil
-			}, func(dir string) bool { return !halted(dir) && sessionReason() == "none" })
-		case *verifyStandby:
-			result, err = praticademo.VerifyStandby()
-		default:
-			result, err = praticademo.License()
-		}
-		if result != "" {
-			fmt.Println(result)
-		}
+	gui, err := parseCLI(os.Args[1:])
+	if err != nil {
 		return err
 	}
-	if *conf == "" {
-		base, err := os.UserConfigDir()
-		if err != nil {
-			return errors.New("default_config_path_unavailable")
-		}
-		*conf = filepath.Join(base, "OmniaStep2", "companion.json")
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return errors.New("default_config_path_unavailable")
 	}
-	if *gui || *launch || *listReleases || *rollbackRelease || *importRelease != "" || *selectRelease != "" {
-		store, err := newReleaseStore(*conf)
+	conf := filepath.Join(base, "OmniaStep2", "companion.json")
+	if gui {
+		store, err := newReleaseStore(conf)
 		if err != nil {
 			return err
 		}
-		switch {
-		case *gui:
-			return showReleaseGUI(store, *conf)
-		case *launch:
-			return store.launch(*conf)
-		case *rollbackRelease:
-			return store.rollback()
-		case *selectRelease != "":
-			return store.choose(*selectRelease)
-		case *importRelease != "":
-			v, e := store.install(*importRelease)
-			if e == nil {
-				fmt.Println(v)
-			}
-			return e
-		default:
-			versions, e := store.versions()
-			if e != nil {
-				return e
-			}
-			s, e := store.selection()
-			if e != nil {
-				return e
-			}
-			fmt.Printf("selected=%s previous=%s\n", s.Selected, s.Previous)
-			for _, v := range versions {
-				fmt.Println(v)
-			}
-			return nil
-		}
+		return showReleaseGUI(store, conf)
 	}
-	cfg, err := loadConfig(*conf)
+	cfg, err := loadConfig(conf)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	w := worker{cfg: cfg, session: sessionReason, probe: agentProbe}
-	// Validate credentials before any session probe or network operation. A
-	// valid -check remains safe to run alongside an active worker.
+	// Validate credentials before any session probe or network operation.
 	token, tokenErr := readToken(cfg.TokenFile)
 	if errors.Is(tokenErr, errTokenMissing) {
 		tokenErr = &missingStationToken{path: cfg.TokenFile}
-	}
-	if *check && tokenErr == nil {
-		state, reason := w.availability(ctx)
-		fmt.Printf("state=%s reason=%s\n", state, reason)
-		return nil
 	}
 	lock, err := lockInstance(cfg.dir)
 	if err != nil {
@@ -240,7 +154,12 @@ func start() error {
 		return errors.New("log_open")
 	}
 	defer logs.close()
-	w.log = slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	// Keep the foreground PowerShell process informed, even if the optional
+	// persistence of a subsequent log line fails.
+	w.log = slog.New(slog.NewMultiHandler(
+		slog.NewTextHandler(os.Stdout, nil),
+		slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}),
+	))
 	if tokenErr != nil {
 		w.log.Error("startup_failed", "code", tokenErr.Error(), "version", version)
 		return tokenErr
@@ -249,7 +168,11 @@ func start() error {
 	defer client.CloseIdleConnections()
 	w.api = api{cfg.endpoint, token, client}
 	w.log.Info("companion_started", "mode", cfg.Mode, "version", version)
-	w.run(ctx)
+	if cfg.Mode == "pratica_demo" {
+		w.runPratica(ctx)
+	} else {
+		w.run(ctx)
+	}
 	w.log.Info("companion_stopped")
 	return nil
 }

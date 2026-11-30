@@ -25,6 +25,14 @@ def main(version: str, helper_sha: str | None = None) -> None:
         if (hashlib.sha256(helper).hexdigest() != helper_sha or helper not in image
                 or helper_sha.encode("ascii") not in image or license_bytes not in image):
             raise SystemExit("Expected the exact verified UIA component, digest and license inside omnia-step2.exe")
+        attribution = (
+            "Omnia Step 2 embeds Vercel Labs agent-desktop v1.3.1.\n"
+            "Modified in Omnia: Windows UI Automation automatic focus disabled (upstream PR #613).\n"
+            "Source: https://github.com/vercel-labs/agent-desktop/tree/b0b7277bea09b770ef9d1fb45aad667bc432cd57\n"
+            "Patch: https://github.com/NicolaGenesin/omnia-pratiche-client/blob/main/windows/agent-desktop-no-autofocus.patch\n\n"
+        ).encode("ascii")
+        notice_bytes = (payload / "NOTICE-agent-desktop.txt").read_bytes()
+        (dist / "agent-desktop-attribution.txt").write_bytes(attribution + license_bytes + b"\n" + notice_bytes)
     archive = dist / f"omnia-step2-{version}-windows-amd64.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as package:
         item = zipfile.ZipInfo(exe.name)
