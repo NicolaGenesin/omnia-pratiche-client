@@ -93,6 +93,25 @@ func (q demoQueue) claim() (*demoEnvelope, demoJob, error) {
 	return &lease, job, nil
 }
 
+func (q demoQueue) listen() (string, error) {
+	var reply struct {
+		OK    bool   `json:"ok"`
+		State string `json:"state"`
+	}
+	if err := q.post(demoMessage{Action: "demo_listen"}, &reply); err != nil {
+		return "", err
+	}
+	if !reply.OK {
+		return "", errors.New("demo_listener_unacknowledged")
+	}
+	switch reply.State {
+	case "none", "prepared", "queued", "leased", "writing", "verified", "no_change", "uncertain", "expired":
+		return reply.State, nil
+	default:
+		return "", errors.New("demo_state_invalid")
+	}
+}
+
 func (q demoQueue) authorize(token string) (time.Time, error) {
 	var ack demoAck
 	started := time.Now()

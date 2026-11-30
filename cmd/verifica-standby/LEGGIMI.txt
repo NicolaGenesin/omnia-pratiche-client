@@ -4,8 +4,9 @@ SCRITTURA REALE DALLA CODA OMNIA · RICHIESTA #5 (SOLO DEMO)
 
 1. Estrai TUTTO lo ZIP in una nuova cartella. Non importarlo nel launcher.
 2. Lascia aperto Passaggio di proprietà in DEMO con Standby spuntato e Marca vuota.
-3. Sul PC registrato come pc-demo, apri Prova-Richiesta-5.exe. Conferma con Sì solo se sei in DEMO, torna subito alla bozza con Alt+Tab e attendi l'esito senza toccare la maschera.
-4. Non salvare o inviare. Condividi solo il messaggio finale. Non ripetere un tentativo non confermato.
+3. Sul PC registrato come pc-demo, apri Prova-Richiesta-5.exe una volta per metterlo in ascolto. Conferma con Sì solo se sei in DEMO. Questo non avvia una scrittura.
+4. Dalla dashboard, apri Richiesta #5 → Pratica e premi Avvia prova reale. Porta subito in primo piano Buffetti e attendi l'esito senza toccare la maschera.
+5. Non salvare o inviare. Condividi solo il messaggio finale. Non ripetere un tentativo non confermato.
 
 Legge il token già presente in %APPDATA%\OmniaStep2\station.token e ritira via HTTPS un solo job predisposto sul VPS. Lo ZIP non contiene token o dati. Tenta una sola scrittura nel campo di testo Marca solo se univoco, vuoto e con Standby verificato; quindi rilegge il campo. Il client non salva, non invia la pratica e non usa screenshot. Il normale pulsante Accoda per Pratica rimane una simulazione. Non serve lanciare il companion, né configurare l'avvio automatico.
 

@@ -29,6 +29,10 @@ The companion is standalone for monitoring and synthetic work without UIA. The n
 2. Lascia aperta **Nuova immatricolazione** in Buffetti Pratica. Fai doppio clic su **`Verifica-Standby.exe`**, premi **OK** e torna su Buffetti. Non occorre riavviare o configurare il companion.
 3. Aspetta il verdetto e condividi solo quello. Se appare **Standby NON verificato**, non compilare. Il verificatore usa UI Automation in sola lettura: non fa screenshot, non compila, non salva, non invia dati e non legge `station.token`.
 
+### Avviare la compilazione demo dalla dashboard (v0.2.8+)
+
+Su `pc-demo` estrai lo ZIP demo e apri **`Prova-Richiesta-5.exe`** per metterlo in ascolto nella sessione Windows interattiva. Nella dashboard vai a **Richiesta #5 → Pratica → Avvia prova reale**, poi porta davanti **Passaggio di proprietà** già aperto in demo, con **Standby** spuntato e **Marca** vuota. Il job è uno solo: scrive e rilegge Marca senza salvare o inviare. **Accoda per Pratica** è ancora la simulazione. L'ascolto non parte automaticamente con Windows.
+
 ### Synthetic connectivity demo
 
 Set `"mode": "synthetic"` explicitly with an authorized test endpoint and test station. Leave `agent_desktop` unset to test connectivity alone. Use a signed-in, unlocked Windows desktop, and issue one synthetic job on the test endpoint with `kind: "synthetic"` and `payload: {"scenario":"connectivity"}`. A successful run emits `started`, `preflight_ok`, `simulated`, `finished`, and then completes with `outcome: simulated`, `code: simulated`. The job does not touch any app or file associated with Pratica. `monitor` never claims a job; even if the helper works, it reports `pratica_unavailable` because Pratica has not been verified. A locked, disconnected or noninteractive session never claims, including in synthetic mode.

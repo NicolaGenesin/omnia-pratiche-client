@@ -125,26 +125,72 @@ func runDemo() string {
 		return "Nessuna modifica: cartella temporanea non disponibile."
 	}
 	defer os.RemoveAll(home)
-	if message("Scrittura reale dalla coda Omnia · Richiesta #5\n\nSolo nell'ambiente DEMO di Buffetti, su Passaggio di proprietà già aperto in Standby. Verrà tentato solo il campo di testo Marca se vuoto. Nessun salvataggio o invio.\n\nConfermi di essere nella DEMO? Dopo Sì, torna su Buffetti con Alt+Tab e non toccare la maschera.", 0x124) != 6 {
+	if message("Ascolto della coda Omnia · Richiesta #5\n\nSolo nell'ambiente DEMO di Buffetti, su Passaggio di proprietà aperto in Standby. Verrà tentato solo il campo di testo Marca se vuoto. Nessun salvataggio o invio.\n\nDopo Sì, usa Avvia prova reale nella dashboard (Richiesta #5 → Pratica), poi porta in primo piano la bozza. Il programma attende il comando dalla dashboard.", 0x124) != 6 {
 		return ""
 	}
-	w, err := waitForTarget(path, home)
-	if err != nil || !demoWindow(w) {
-		return "Nessuna modifica: Buffetti Pratica non identificato in primo piano."
+	q := demoQueue{endpoint: demoEndpoint, bearer: token, client: demoHTTP()}
+	deadline := time.Now().Add(15 * time.Minute)
+	var activeUntil time.Time
+	var reason string
+	failures := 0
+	for time.Now().Before(deadline) {
+		state, err := q.listen()
+		if err != nil {
+			failures++
+			if failures >= 4 {
+				return "Nessuna modifica: ascolto della coda non confermato. Controlla rete, release e token di pc-demo."
+			}
+		} else {
+			failures = 0
+			switch state {
+			case "prepared": // Explicit action still required in the dashboard.
+			case "queued":
+				if activeUntil.IsZero() {
+					activeUntil = time.Now().Add(75 * time.Second)
+				}
+				if d, why := readyDesk(path, home, q); d != nil {
+					return runClaimedDemo(d)
+				} else {
+					reason = why
+				}
+				if time.Now().After(activeUntil) {
+					return "Job non ritirato. " + reason + ". Porta davanti la bozza e riapri il programma mentre la prova risulta avviata."
+				}
+			case "leased", "writing":
+				return "Nessuna nuova modifica: la prova è già in lavorazione."
+			case "none", "no_change", "verified", "expired", "uncertain":
+				return "Nessuna nuova modifica: la demo non è più disponibile. Controlla lo stato nella dashboard."
+			}
+		}
+		time.Sleep(2 * time.Second)
 	}
-	d := &demoDesk{path: path, home: home, target: w, hwnd: activeHWND(), queue: demoQueue{endpoint: demoEndpoint, bearer: token, client: demoHTTP()}}
+	return "Ascolto terminato senza ritirare un job. Riapri il programma per metterlo in ascolto."
+}
+
+func readyDesk(path, home string, q demoQueue) (*demoDesk, string) {
+	hwnd := activeHWND()
+	list, err := browse(path, home)
+	w, ok := target(list)
+	if err != nil || !ok || !demoWindow(w) || hwnd == 0 || activeHWND() != hwnd {
+		return nil, "Buffetti non identificato in primo piano"
+	}
+	d := &demoDesk{path: path, home: home, target: w, hwnd: hwnd, queue: q}
 	s, err := d.Snapshot()
 	if err != nil {
-		return "Coda non ritirata: non posso leggere la bozza di Buffetti."
+		return nil, "lettura della bozza di Buffetti non riuscita"
 	}
 	field, why := onlyBrand(s, w)
 	if why != "" {
-		return "Coda non ritirata: " + why + "."
+		return nil, why
 	}
 	value, err := d.Read(field.ref)
 	if err != nil || value != "" {
-		return "Coda non ritirata: Marca non risulta un campo di testo vuoto e leggibile."
+		return nil, "Marca non risulta un campo di testo vuoto e leggibile"
 	}
+	return d, ""
+}
+
+func runClaimedDemo(d *demoDesk) string {
 	lease, j, err := d.queue.claim()
 	if err != nil {
 		return "Nessuna modifica: accesso alla coda demo non confermato. Controlla rete e postazione pc-demo."
@@ -153,7 +199,7 @@ func runDemo() string {
 		return "Nessuna modifica: nessun job #5 disponibile nella coda demo."
 	}
 	d.lease = lease
-	result, outcome := fillDemoResult(d, w, j)
+	result, outcome := fillDemoResult(d, d.target, j)
 	if err := d.queue.finish(lease.Token, outcome); err != nil {
 		return result + "\nOmnia non ha confermato la registrazione dell’esito. Non ripetere la prova."
 	}

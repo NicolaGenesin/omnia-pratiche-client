@@ -29,6 +29,8 @@ func TestDemoQueueTLS(t *testing.T) {
 		calls = append(calls, m)
 		w.Header().Set("Content-Type", "application/json")
 		switch m.Action {
+		case "demo_listen":
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "state": "prepared"})
 		case "demo_claim":
 			_ = json.NewEncoder(w).Encode(map[string]any{"demo": map[string]any{"lease_token": lease, "expires_at": time.Now().Add(90 * time.Second), "job": demoJob{5, "passaggio_proprieta", approvedSource, "Marca Fittizia"}}})
 		case "demo_write":
@@ -41,6 +43,9 @@ func TestDemoQueueTLS(t *testing.T) {
 	}))
 	defer s.Close()
 	q := demoQueue{s.URL, token, s.Client()}
+	if state, err := q.listen(); err != nil || state != "prepared" {
+		t.Fatal("listener heartbeat not acknowledged")
+	}
 	l, j, e := q.claim()
 	if e != nil || l == nil || j.Request != 5 || j.Brand != "Marca Fittizia" {
 		t.Fatal("lease validation failed", e)
@@ -51,7 +56,7 @@ func TestDemoQueueTLS(t *testing.T) {
 	if e = q.finish(l.Token, "verified"); e != nil {
 		t.Fatal(e)
 	}
-	expected := []demoMessage{{Action: "demo_claim"}, {Action: "demo_write", Token: lease}, {Action: "demo_finish", Token: lease, Outcome: "verified"}}
+	expected := []demoMessage{{Action: "demo_listen"}, {Action: "demo_claim"}, {Action: "demo_write", Token: lease}, {Action: "demo_finish", Token: lease, Outcome: "verified"}}
 	if !reflect.DeepEqual(calls, expected) {
 		t.Fatal("unexpected request fields or order")
 	}
