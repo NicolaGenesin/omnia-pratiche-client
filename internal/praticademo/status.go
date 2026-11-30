@@ -3,12 +3,13 @@ package praticademo
 import "strings"
 
 type node struct {
-	Name     string   `json:"name"`
-	Ref      string   `json:"ref_id"`
-	Role     string   `json:"role"`
-	States   []string `json:"states"`
-	Children []node   `json:"children"`
-	Cut      bool     `json:"subtree_truncated"`
+	Name          string   `json:"name"`
+	Ref           string   `json:"ref_id"`
+	Role          string   `json:"role"`
+	States        []string `json:"states"`
+	Children      []node   `json:"children"`
+	Cut           bool     `json:"subtree_truncated"`
+	ChildrenCount *uint32  `json:"children_count"`
 }
 
 func status(complete bool, root node) string {

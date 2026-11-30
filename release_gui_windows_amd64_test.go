@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,6 +36,9 @@ func TestNativeReleasePicker(t *testing.T) {
 	err := runReleaseGUI(store, configPath, func(g *releaseWindow) error {
 		if g.probeButton == 0 || g.probeStatus == 0 || g.probeDone != nil {
 			return fmt.Errorf("diagnostic control missing or not idle at startup")
+		}
+		if g.liveButton == 0 || g.liveButton == g.probeButton || g.liveStatus == 0 || g.liveDone != nil || g.liveCancel != nil {
+			return fmt.Errorf("live diagnostic control missing or not idle at startup")
 		}
 		count, _, _ := sendMessage.Call(g.list, 0x18B, 0, 0) // LB_GETCOUNT
 		if count != 2 {
@@ -78,6 +82,19 @@ func TestNativeReleasePicker(t *testing.T) {
 		if s.Selected != "v0.1.0" {
 			return fmt.Errorf("native rollback not applied: %#v", s)
 		}
+		// Drive Stop via the actual native command, with no UIA or network.
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		g.liveDone, g.liveCancel = make(chan diagnosticResult, 1), cancel
+		g.liveDone <- diagnosticResult{end: diagnosticStopped}
+		sendMessage.Call(g.window, 0x111, liveDiagnosticID, g.liveButton)
+		stopEnabled, _, _ := isWindowEnabled.Call(g.liveButton)
+		stoppedBeforeTimer := ctx.Err() != nil
+		sendMessage.Call(g.window, wmTimer, liveDiagnosticTimerID, 0)
+		startEnabled, _, _ := isWindowEnabled.Call(g.liveButton)
+		if !stoppedBeforeTimer || stopEnabled != 0 || startEnabled == 0 || g.liveDone != nil {
+			return fmt.Errorf("native live diagnostic Stop did not cancel and reset")
+		}
 		ok = true
 		return nil
 	})
@@ -95,5 +112,44 @@ func TestNativeReleasePicker(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStationDiagnosticRequiresLocalConsentPrerequisites(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "companion.json")
+	ctx := context.Background()
+	if result := runStationDiagnostic(ctx, configPath, nil); result.end != diagnosticConfig {
+		t.Fatalf("missing config should stop locally: %+v", result)
+	}
+	for _, item := range []struct {
+		mode string
+		end  diagnosticEnd
+	}{{"monitor", diagnosticConfig}, {"pratica_demo", diagnosticToken}} {
+		configJSON := fmt.Sprintf(`{"origin":"https://127.0.0.1:1","mode":%q}`, item.mode)
+		if err := os.WriteFile(configPath, []byte(configJSON), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if result := runStationDiagnostic(ctx, configPath, nil); result.end != item.end {
+			t.Fatalf("unexpected prerequisite result for %q: %+v", item.mode, result)
+		}
+	}
+	tokenPath := filepath.Join(dir, "station.token")
+	if err := os.WriteFile(tokenPath, []byte("not-a-token"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if result := runStationDiagnostic(ctx, configPath, nil); result.end != diagnosticToken {
+		t.Fatalf("invalid token should stop locally: %+v", result)
+	}
+	if err := os.WriteFile(tokenPath, []byte(diagnosticFixtureToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := lockInstance(dir) // same lock acquired by the bare worker
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if result := runStationDiagnostic(ctx, configPath, nil); result.end != diagnosticBusy {
+		t.Fatalf("station lock must gate all diagnostics: %+v", result)
 	}
 }

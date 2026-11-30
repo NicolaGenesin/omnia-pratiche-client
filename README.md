@@ -54,6 +54,14 @@ Se una prova si ferma a `snapshot_failed`, non riavviarla alla cieca. Ferma il w
 
 Da v0.2.17, per `identity_unproven` o un albero incompleto, `/completa=` riporta l'esito di una seconda lettura della stessa finestra con il budget completo. Se neppure questa conferma l'identità, il worker continua a bloccare la scrittura. Non trattare la diagnostica come conferma di un VIN vuoto o di una compilazione riuscita.
 
+### Diagnostica live assistita (solo DEMO)
+
+1. Su `pc-demo`, attendi la fine di eventuali prove e ferma il worker in PowerShell con **Ctrl+C**. Chiudi qualsiasi altra diagnostica. Usa `companion.json` in modalità `pratica_demo`, con l’origine HTTPS privata autorizzata della VPS abilitata per la diagnostica e il token di postazione esistente. Non copiare il token in chat, nel terminale o nel JSON. Se manca o non è valido, verifica il token nella dashboard privata.
+2. Apri Pratica nell’ambiente **DEMO con soli dati fittizi**; lascia la finestra aperta, non ridotta a icona, e Windows sbloccato. L’osservatore deve avere già aperto la diagnostica nella dashboard privata. Esegui `.\omnia-step2.exe -gui`, premi **Avvia diagnostica live (DEMO)** e conferma solo se queste condizioni sono rispettate. Aprire la GUI da sola non invia nulla. **Verifica Pratica (sola lettura)** resta il pulsante separato e locale, senza connessione alla dashboard.
+3. Premi **Stop diagnostica live** (oppure chiudi la GUI) per fermare l’osservazione e chiedere la cancellazione dei dati della sessione sulla VPS. La sessione dura al massimo **5 minuti**; il blocco di Windows, `HALT` o una comunicazione non confermata la interrompono, senza ripartenza automatica. Se la rimozione non è confermata, avvisa l’osservatore e attendi la scadenza invece di riprovare alla cieca.
+
+Il PC avvia solo richieste HTTPS in uscita. Invia lo stato ogni **5 secondi** e la struttura numerica delle sole finestre Pratica riconosciute solo quando cambia. Non invia testo, valori, titoli, riferimenti, identificativi di finestre/processi o screenshot e non salva l’albero sulla postazione. Non modifica Pratica e non accoda job. Un albero incompleto o in attesa di conferma non prova la disponibilità di Pratica né autorizza una scrittura.
+
 ## Sviluppo e rilascio
 
 Solo Go standard library. Con Go 1.27.4 e Python 3:

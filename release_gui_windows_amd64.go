@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -34,6 +35,7 @@ var (
 	sendMessage        = user32.NewProc("SendMessageW")
 	messageBox         = user32.NewProc("MessageBoxW")
 	enableWindow       = user32.NewProc("EnableWindow")
+	isWindowEnabled    = user32.NewProc("IsWindowEnabled")
 	getModuleHandle    = kernel32.NewProc("GetModuleHandleW")
 	getStockObject     = syscall.NewLazyDLL("gdi32.dll").NewProc("GetStockObject")
 	comdlg32           = syscall.NewLazyDLL("comdlg32.dll")
@@ -111,6 +113,7 @@ const (
 type releaseWindow struct {
 	store                                       releaseStore
 	window, title, list, chooseBtn, rollbackBtn uintptr
+	importBtn                                   uintptr
 	versions                                    []string
 	pollDir                                     string
 	pollSlider, pollLabel, pollStatus           uintptr
@@ -118,27 +121,51 @@ type releaseWindow struct {
 	probeButton, probeStatus                    uintptr
 	probeDone                                   chan string
 	probeCancel                                 context.CancelFunc
+	configPath                                  string
+	liveButton, liveStatus                      uintptr
+	liveDone                                    chan diagnosticResult
+	liveOpened                                  chan struct{}
+	liveCancel                                  context.CancelFunc
+	liveClosing                                 bool
+	liveDisabled                                []uintptr
 }
 
 func (g *releaseWindow) startPraticaProbe() {
-	if g.probeDone != nil {
+	if g.probeDone != nil || g.liveDone != nil {
 		return
 	}
 	if sessionReason() != "none" {
 		g.prompt("Verifica Pratica: session_unavailable. Lascia Windows sbloccato.", 0x30)
 		return
 	}
+	// The offline probe still needs neither config contents nor a token, but
+	// must not observe concurrently from another GUI or with the bare worker.
+	if os.MkdirAll(g.pollDir, 0700) != nil {
+		g.prompt("Verifica Pratica: cartella della postazione non disponibile.", 0x30)
+		return
+	}
+	lock, err := lockInstance(g.pollDir)
+	if err != nil {
+		g.prompt("Verifica Pratica: postazione occupata. Ferma il worker con Ctrl+C o chiudi l’altra diagnostica.", 0x30)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	if timer, _, _ := setTimer.Call(g.window, probeTimerID, 150, 0); timer == 0 {
 		cancel()
+		lock.Close()
 		g.prompt("Verifica Pratica: impossibile avviare il controllo locale.", 0x30)
 		return
 	}
 	result := make(chan string, 1)
 	g.probeDone, g.probeCancel = result, cancel
 	enableWindow.Call(g.probeButton, 0)
+	enableWindow.Call(g.liveButton, 0)
 	g.setPollText(g.probeStatus, "Lettura locale in corso…")
-	go func() { result <- praticademo.Diagnose(ctx) }()
+	go func() {
+		report := praticademo.Diagnose(ctx)
+		lock.Close()
+		result <- report
+	}()
 }
 
 func (g *releaseWindow) finishPraticaProbe() {
@@ -146,6 +173,7 @@ func (g *releaseWindow) finishPraticaProbe() {
 	case report := <-g.probeDone:
 		g.closePraticaProbe()
 		enableWindow.Call(g.probeButton, 1)
+		enableWindow.Call(g.liveButton, 1)
 		g.setPollText(g.probeStatus, "Verifica terminata. Esito nel terminale.")
 		fmt.Println("pratica_probe", report)
 		g.prompt("Verifica Pratica in sola lettura:\n\n"+report+"\n\nNessun dato inviato a Omnia e nessuna modifica in Pratica. Puoi condividere solo questa riga.", 0x40)
@@ -294,6 +322,9 @@ func (g *releaseWindow) pickZIP() (string, error) {
 }
 
 func (g *releaseWindow) action(id uint16) {
+	if g.liveDone != nil && id != liveDiagnosticID {
+		return
+	}
 	var err error
 	switch id {
 	case importID:
@@ -319,6 +350,9 @@ func (g *releaseWindow) action(id uint16) {
 	case probeID:
 		g.startPraticaProbe()
 		return
+	case liveDiagnosticID:
+		g.toggleLiveDiagnostic()
+		return
 	default:
 		return
 	}
@@ -339,7 +373,7 @@ func showReleaseGUI(store releaseStore, configPath string) error {
 func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseWindow) error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	g := releaseWindow{store: store, pollDir: filepath.Dir(configPath)}
+	g := releaseWindow{store: store, configPath: configPath, pollDir: filepath.Dir(configPath)}
 	common := [2]uint32{8, 0x00000004} // INITCOMMONCONTROLSEX, ICC_BAR_CLASSES
 	if ok, _, _ := initCommonControls.Call(uintptr(unsafe.Pointer(&common))); ok == 0 {
 		return errors.New("gui_controls_init_failed")
@@ -368,7 +402,16 @@ func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseW
 				g.finishPraticaProbe()
 				return 0
 			}
+			if wParam == liveDiagnosticTimerID {
+				g.finishLiveDiagnostic()
+				return 0
+			}
 		case 0x0010: // WM_CLOSE
+			if g.liveDone != nil {
+				g.liveClosing = true
+				g.stopLiveDiagnostic()
+				return 0 // let the bounded purge complete before exiting
+			}
 			g.applyPoll()
 			if done := g.probeDone; done != nil {
 				g.closePraticaProbe()
@@ -394,12 +437,19 @@ func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseW
 	}
 	defer unregisterClass.Call(uintptr(unsafe.Pointer(class)), hInstance)
 	const defaultPosition = 0x80000000
-	hwnd, _, _ := createWindow.Call(0x10000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(wide("Omnia · Versioni e polling del companion "+version))), 0x00CA0000, defaultPosition, defaultPosition, 600, 485, 0, 0, hInstance, 0)
+	hwnd, _, _ := createWindow.Call(0x10000, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(wide("Omnia · Versioni e polling del companion "+version))), 0x00CA0000, defaultPosition, defaultPosition, 600, 540, 0, 0, hInstance, 0)
 	if hwnd == 0 {
 		return errors.New("gui_window_failed")
 	}
 	g.window = hwnd
 	defer destroyWindow.Call(hwnd)
+	defer func() {
+		// Also clean up if the native event loop exits unexpectedly.
+		if g.liveDone != nil {
+			g.liveCancel()
+			<-g.liveDone
+		}
+	}()
 	font, _, _ := getStockObject.Call(17) // DEFAULT_GUI_FONT
 	control := func(class, text string, flags, x, y, w, h, id uintptr) uintptr {
 		handle, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(text))), wsChildVisible|flags, x, y, w, h, hwnd, id, hInstance, 0)
@@ -410,7 +460,7 @@ func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseW
 	}
 	g.title = control("STATIC", "", 0, 18, 16, 548, 25, labelID)
 	g.list = control("LISTBOX", "", wsTabstop|0x000001|0x200000|0x800000, 18, 48, 548, 166, listID) // LBS_NOTIFY, WS_VSCROLL, WS_BORDER
-	importButton := control("BUTTON", "Importa ZIP…", wsTabstop, 18, 225, 154, 32, importID)
+	g.importBtn = control("BUTTON", "Importa ZIP…", wsTabstop, 18, 225, 154, 32, importID)
 	g.chooseBtn = control("BUTTON", "Segna come preferita", wsTabstop, 183, 225, 194, 32, selectID)
 	g.rollbackBtn = control("BUTTON", "Torna alla precedente", wsTabstop, 388, 225, 178, 32, rollbackID)
 	note := control("STATIC", "Per cambiare versione, avvia a mano il relativo omnia-step2.exe.", 0, 18, 270, 548, 22, 0)
@@ -419,7 +469,9 @@ func runReleaseGUI(store releaseStore, configPath string, onReady func(*releaseW
 	g.pollStatus = control("STATIC", "0,5–30 s · Passo 0,5 s · Nessun riavvio", 0, 18, 366, 548, 22, 0)
 	g.probeButton = control("BUTTON", "Verifica Pratica (sola lettura)", wsTabstop, 18, 400, 220, 32, probeID)
 	g.probeStatus = control("STATIC", "Nessuna prova accodata", 0, 250, 407, 316, 22, 0)
-	if g.title == 0 || g.list == 0 || importButton == 0 || g.chooseBtn == 0 || g.rollbackBtn == 0 || note == 0 || g.pollLabel == 0 || g.pollSlider == 0 || g.pollStatus == 0 || g.probeButton == 0 || g.probeStatus == 0 {
+	g.liveButton = control("BUTTON", liveDiagnosticStartLabel, wsTabstop, 18, 443, 220, 32, liveDiagnosticID)
+	g.liveStatus = control("STATIC", "Non attiva · nessun invio", 0, 250, 445, 316, 36, 0)
+	if g.title == 0 || g.list == 0 || g.importBtn == 0 || g.chooseBtn == 0 || g.rollbackBtn == 0 || note == 0 || g.pollLabel == 0 || g.pollSlider == 0 || g.pollStatus == 0 || g.probeButton == 0 || g.probeStatus == 0 || g.liveButton == 0 || g.liveStatus == 0 {
 		return errors.New("gui_controls_failed")
 	}
 	value := pollDefault
