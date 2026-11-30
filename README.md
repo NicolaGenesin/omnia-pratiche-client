@@ -26,12 +26,12 @@ The companion is standalone for monitoring and synthetic work without UIA. The n
 ### Verificare Standby in Buffetti (senza PowerShell)
 
 1. Scarica e **estrai** `omnia-step2-<versione>-windows-amd64-demo.zip`: contiene il companion, il verificatore, `Prova-Richiesta-5.exe` (da v0.2.7), `agent-desktop.exe`, la licenza e il foglio LEGGIMI. Non importare lo ZIP demo nella GUI del companion.
-2. Lascia aperta **Nuova immatricolazione** in Buffetti Pratica. Fai doppio clic su **`Verifica-Standby.exe`**, premi **OK** e torna su Buffetti. Non occorre riavviare o configurare il companion.
+2. Lascia aperta una sola finestra di Buffetti Pratica, anche dietro altre finestre, ma non ridotta a icona. Fai doppio clic su **`Verifica-Standby.exe`** e premi **OK**. Non occorre riavviare o configurare il companion.
 3. Aspetta il verdetto e condividi solo quello. Se appare **Standby NON verificato**, non compilare. Il verificatore usa UI Automation in sola lettura: non fa screenshot, non compila, non salva, non invia dati e non legge `station.token`.
 
-### Avviare la compilazione demo dalla dashboard (v0.2.8+)
+### Avviare la compilazione demo in secondo piano (v0.2.10+)
 
-Su `pc-demo` estrai lo ZIP demo e apri **`Prova-Richiesta-5.exe`** per metterlo in ascolto nella sessione Windows interattiva. Nella dashboard vai a **Richiesta #5 → Pratica → Avvia prova reale**, poi porta davanti **Passaggio di proprietà** già aperto in demo, con **Standby** spuntato e il campo indicato in dashboard vuoto. Il job può scrivere e rileggere solo **Marca** oppure **Numero di telaio** (per il telaio serve v0.2.9 o successivo), senza salvare o inviare. **Accoda per Pratica** è ancora la simulazione. L'ascolto non parte automaticamente con Windows.
+Su `pc-demo` estrai tutto lo ZIP demo e apri **`Prova-Richiesta-5.exe`** nella sessione Windows interattiva. Lascia aperta la sola bozza **Passaggio di proprietà** in ambiente DEMO, con **Standby** spuntato e il campo della prova vuoto. La bozza può stare dietro al browser, ma non ridotta a icona. In dashboard premi **Richiesta #5 → Pratica → Avvia prova reale**. Il job scrive e rilegge al massimo un campo, senza salvare o inviare. **Accoda per Pratica** resta una simulazione e l'ascolto non parte automaticamente con Windows.
 
 ### Synthetic connectivity demo
 
@@ -100,9 +100,8 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
 mkdir -p dist
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w -X main.version=dev' -o dist/omnia-step2.exe .
 python3 scripts/package.py dev
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w -H=windowsgui' -o dist/Verifica-Standby.exe ./cmd/verifica-standby
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags demo_fill -trimpath -buildvcs=false -ldflags='-s -w -H=windowsgui' -o dist/Prova-Richiesta-5.exe ./cmd/verifica-standby
-python3 scripts/package-demo.py dev
 ```
+
+The demo ZIP uses the `demo-uia` Windows job in `.github/workflows/release.yml`. It builds the pinned Vercel Labs v1.3.1 source with `windows/agent-desktop-no-autofocus.patch` (based on upstream #613), tests the native UIA client setting, and provides the helper artifact. Package only that artifact, embedding the tested helper's SHA-256 in both wrappers. This does not change the official helper pin used by the ordinary companion's optional preflight.
 
 `go test -run TestWorker/synthetic -v` runs the explicit in-process synthetic demo against a local TLS fixture. The tests never connect to Omnia or Pratica. `windows/test-agent-setup.ps1` checks that a tampered dependency is rejected before extraction or install. The tag-only GitHub Actions workflow runs Windows contract tests, cross-builds with `CGO_ENABLED=0`, and publishes the import ZIP, its SHA256 and the demo ZIP on a `vMAJOR.MINOR.PATCH` release. Publication does not deploy anything. Before any future production enablement, validate the actual task, desktop locking and UIA behavior on an approved Windows station; a native Windows smoke test is not a Pratica demo or authorization to write.

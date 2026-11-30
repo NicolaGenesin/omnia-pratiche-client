@@ -5,7 +5,7 @@ SCRITTURA REALE DALLA CODA OMNIA · RICHIESTA #5 (SOLO DEMO)
 1. Estrai TUTTO lo ZIP in una nuova cartella. Non importarlo nel launcher.
 2. Lascia aperto Passaggio di proprietà in DEMO con Standby spuntato e il campo indicato nella dashboard (Numero di telaio o Marca) vuoto.
 3. Sul PC registrato come pc-demo, apri Prova-Richiesta-5.exe una volta per metterlo in ascolto. Conferma con Sì solo se sei in DEMO. Questo non avvia una scrittura.
-4. Dalla dashboard, apri Richiesta #5 → Pratica e premi Avvia prova reale. Porta subito in primo piano Buffetti e attendi l'esito senza toccare la maschera.
+4. Dalla dashboard, apri Richiesta #5 → Pratica e premi Avvia prova reale. Buffetti può restare dietro il browser, ma non ridotto a icona. Non cambiare la bozza durante la prova.
 5. Non salvare o inviare. Condividi solo il messaggio finale. Non ripetere un tentativo non confermato.
 
 Legge il token già presente in %APPDATA%\OmniaStep2\station.token e ritira via HTTPS un solo job predisposto sul VPS. Lo ZIP non contiene token o dati. Tenta una sola scrittura nel campo di testo indicato solo se univoco, vuoto e con Standby verificato; quindi rilegge il campo. Non scrive la targa, non salva, non invia la pratica e non usa screenshot. Il normale pulsante Accoda per Pratica rimane una simulazione. Non serve lanciare il companion, né configurare l'avvio automatico.
@@ -14,11 +14,11 @@ SONDA SEPARATA IN SOLA LETTURA
 
 1. Estrai tutti i file dello ZIP in una cartella locale.
 2. Lascia aperta in Buffetti Pratica la maschera Nuova immatricolazione.
-3. Fai doppio clic su Verifica-Standby.exe. Premi OK e torna su Buffetti (puoi usare Alt+Tab). Lascia aperta la maschera fino all'esito.
+3. Fai doppio clic su Verifica-Standby.exe e premi OK. Lascia aperta una sola finestra di Buffetti, anche in secondo piano, ma non ridotta a icona.
 4. Condividi solo il messaggio che compare, non immagini, dati della pratica o credenziali. Se compare «Standby NON verificato», non procedere con la compilazione.
 
 Il verificatore usa Windows UI Automation in sola lettura. Non fa screenshot, non compila, non salva, non invia dati al server, non richiede il token e non installa servizi o attività pianificate. Non verifica la creazione di una bozza.
 
 omnia-step2.exe è il companion ordinario. Non occorre eseguirlo o rimpiazzare un'installazione esistente per fare la verifica. Lo ZIP demo va estratto, non importato nella GUI del companion: l'importatore usa il normale ZIP con un solo eseguibile.
 
-agent-desktop.exe è il binario originale Vercel Labs agent-desktop v1.3.1. Licenza Apache 2.0: LICENSE-agent-desktop.txt. Fonte: https://github.com/vercel-labs/agent-desktop/releases/tag/v1.3.1. Se manca VCRUNTIME140.dll, chiedi all'amministratore il runtime Microsoft Visual C++ x64 approvato. Il pacchetto non è firmato: segui le regole aziendali, senza aggirare eventuali blocchi.
+agent-desktop.exe è compilato dal sorgente Vercel Labs v1.3.1 con una patch Windows per disattivare l'attivazione automatica delle finestre durante le azioni UI Automation. Licenza Apache 2.0: LICENSE-agent-desktop.txt. La patch è nel repository Omnia, windows/agent-desktop-no-autofocus.patch. Se manca VCRUNTIME140.dll, chiedi all'amministratore il runtime Microsoft Visual C++ x64 approvato. Il pacchetto non è firmato: segui le regole aziendali, senza aggirare eventuali blocchi.

@@ -10,7 +10,8 @@ import (
 )
 
 func demoFixture() (window, snap) {
-	w := window{ID: "w-42", PID: 12, Instance: "12:start", Focused: true, Accessible: true, Title: "Passaggio di proprietà", App: "Buffetti Pratica"}
+	w := targetFixture()
+	w.Title = "Passaggio di proprietà"
 	s := snap{SnapshotID: "snap-1", Complete: true, Window: w, Tree: node{Role: "window", Children: []node{
 		{Role: "checkbox", Name: "&Standby", States: []string{"checked"}},
 		{Role: "textfield", Ref: "@snap-1:e9", Name: "Marca del veicolo:"},

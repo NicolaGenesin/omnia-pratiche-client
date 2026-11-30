@@ -20,15 +20,15 @@ import (
 	"unsafe"
 )
 
-const expectedHelper = "a7ef5e539fb97287a35eb9ed49d3803b4d6bd705bc4106eb28617229f9be679e"
+// Set at link time from the tested Windows build. An unpinned build refuses it.
+var expectedHelper string
 
 var user32 = syscall.NewLazyDLL("user32.dll")
 var dialog = user32.NewProc("MessageBoxW")
-var getForegroundWindow = user32.NewProc("GetForegroundWindow")
 
 func wide(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
 func message(text string, flags uintptr) uintptr {
-	r, _, _ := dialog.Call(0, uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide("Omnia — Verifica Standby"))), 0x00040000|flags)
+	r, _, _ := dialog.Call(0, uintptr(unsafe.Pointer(wide(text))), uintptr(unsafe.Pointer(wide("Omnia — Verifica Standby"))), flags)
 	return r
 }
 
@@ -103,30 +103,16 @@ func browse(path, stateHome string) ([]window, error) {
 
 const windowChanged = "Standby NON verificato (F06): non posso confermare l’identità della finestra letta. Lascia aperta la maschera e riprova."
 
-// Never change focus. Let agent-desktop identify the logical foreground
-// window (which can differ from the raw Win32 handle for owned dialogs).
-func waitForTarget(path, stateHome string) (window, error) {
-	deadline := time.Now().Add(20 * time.Second)
-	var previous uintptr
-	var lastListing time.Time
-	for time.Now().Before(deadline) {
-		hwnd, _, _ := getForegroundWindow.Call()
-		if hwnd != 0 && (hwnd != previous || time.Since(lastListing) > 2*time.Second) {
-			previous, lastListing = hwnd, time.Now()
-			list, err := browse(path, stateHome)
-			if err != nil {
-				return window{}, err
-			}
-			if w, ok := target(list); ok {
-				after, _, _ := getForegroundWindow.Call()
-				if after == hwnd {
-					return w, nil
-				}
-			}
-		}
-		time.Sleep(250 * time.Millisecond)
+func currentTarget(path, home string, expected window) error {
+	list, err := browse(path, home)
+	if err != nil {
+		return err
 	}
-	return window{}, nil
+	w, reason := target(list)
+	if reason != "" || !sameWindow(w, expected) {
+		return errors.New("target changed")
+	}
+	return nil
 }
 
 func verify() string {
@@ -139,10 +125,10 @@ func verify() string {
 		return "Standby NON verificato: cartella temporanea non disponibile."
 	}
 	defer os.RemoveAll(stateHome)
-	if message("Controllo in sola lettura: nessun clic nel gestionale, nessuna compilazione o salvataggio.\n\nDopo OK, torna su Buffetti Pratica (puoi usare Alt+Tab) e lascia aperta Nuova immatricolazione.", 0x41) != 1 {
+	if message("Controllo in sola lettura: nessun clic nel gestionale, nessuna compilazione o salvataggio.\n\nLascia aperta una sola finestra di Buffetti Pratica, anche dietro le altre finestre ma non ridotta a icona.", 0x41) != 1 {
 		return ""
 	}
-	initial, err := waitForTarget(path, stateHome)
+	list, err := browse(path, stateHome)
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && uint32(exit.ExitCode()) == 0xC0000135 {
@@ -150,16 +136,15 @@ func verify() string {
 		}
 		return "Standby NON verificato (F01): agent-desktop non ha restituito l’elenco delle finestre. Usa la stessa sessione Windows di Buffetti e controlla che il sistema non blocchi il componente incluso."
 	}
-	if initial.ID == "" {
-		return "Standby NON verificato (F02): non ho riconosciuto una finestra accessibile di Buffetti Pratica in primo piano. Non procedere con la compilazione."
+	initial, reason := target(list)
+	if reason != "" {
+		return "Standby NON verificato (F02): " + reason + ". Non procedere con la compilazione."
 	}
 	var out snap
 	if observe(path, stateHome, &out, "snapshot", "--window-id", initial.ID, "--timeout-ms", "10000") != nil {
 		return "Standby NON verificato (F05): lettura UI Automation fallita. Controlla che il gestionale e il verificatore siano nella stessa sessione Windows."
 	}
-	list, err := browse(path, stateHome)
-	current, ok := target(list)
-	if err != nil || !ok || current != initial || out.IdentityUnproven || out.Window.ID != initial.ID || out.Window.Title != initial.Title {
+	if currentTarget(path, stateHome, initial) != nil || out.IdentityUnproven || out.Window.ID != initial.ID || out.Window.Title != initial.Title {
 		return windowChanged
 	}
 	return status(out.Complete && !out.Truncated, out.Tree)

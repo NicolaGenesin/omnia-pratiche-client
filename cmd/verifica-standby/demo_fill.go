@@ -104,16 +104,7 @@ func hasState(n node, values ...string) bool {
 }
 
 func demoWindow(w window) bool {
-	if w.PID == 0 || w.Instance == "" || !hwndID.MatchString(w.ID) || !w.Accessible || !w.Focused {
-		return false
-	}
-	for _, s := range []string{w.Title, w.App} {
-		name := normalized(s)
-		if strings.Contains(name, "buffetti") || strings.Contains(name, "dylog") || name == "pratica" || name == "pratica.exe" || strings.HasPrefix(name, "pratica -") {
-			return true
-		}
-	}
-	return false
+	return targetIdentity(w) && usableWindow(w)
 }
 
 type demoField struct{ ref string }

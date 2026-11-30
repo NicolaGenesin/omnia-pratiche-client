@@ -1,20 +1,15 @@
 """Build the demo ZIP alongside, not in place of, the import-only ZIP."""
 import hashlib
-import io
+
 from pathlib import Path
 import re
 import struct
 import sys
-import tarfile
-from urllib.request import urlopen
+
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-UPSTREAM = "https://github.com/vercel-labs/agent-desktop/releases/download/v1.3.1/agent-desktop-v1.3.1-x86_64-pc-windows-msvc.tar.gz"
-LICENSE_URL = "https://raw.githubusercontent.com/vercel-labs/agent-desktop/b0b7277bea09b770ef9d1fb45aad667bc432cd57/LICENSE"
-ARCHIVE_SHA = "6ee4b1e078f4e78792e79f16e32e4a78b9919464aa3c55629b7e27ed53a08c13"
-HELPER_SHA = "a7ef5e539fb97287a35eb9ed49d3803b4d6bd705bc4106eb28617229f9be679e"
 LICENSE_SHA = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 
@@ -24,9 +19,12 @@ def verify(data, want):
     return data
 
 
-def fetch(url, limit, want):
-    with urlopen(url, timeout=30) as response:
-        return verify(response.read(limit + 1), want)
+def read(path, limit):
+    with path.open("rb") as f:
+        data = f.read(limit + 1)
+    if not data or len(data) > limit:
+        raise SystemExit(f"Invalid artifact size: {path.name}")
+    return data
 
 
 def check_pe(data, name, gui=False):
@@ -39,26 +37,29 @@ def check_pe(data, name, gui=False):
         raise SystemExit(f"Wrong Windows executable architecture or subsystem: {name}")
 
 
-def main(version):
+def main(version, artifact):
     if not re.fullmatch(r"(?:v[0-9]+\.[0-9]+\.[0-9]+|dev)", version):
         raise SystemExit("Invalid package version")
-    raw = fetch(UPSTREAM, 4 << 20, ARCHIVE_SHA)
-    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tar:
-        entries = tar.getmembers()
-        if len(entries) != 1 or entries[0].name != "agent-desktop.exe" or not entries[0].isfile() or entries[0].size > 16 << 20:
-            raise SystemExit("Unexpected agent-desktop archive contents")
-        with tar.extractfile(entries[0]) as executable:
-            helper = verify(executable.read(), HELPER_SHA)
+    helper_sha = read(artifact / "agent-desktop.sha256", 80).strip()
+    if not re.fullmatch(rb"[0-9a-f]{64}", helper_sha):
+        raise SystemExit("Invalid helper manifest")
+    helper = verify(read(artifact / "agent-desktop.exe", 16 << 20), helper_sha.decode("ascii"))
     files = {
         "omnia-step2.exe": (DIST / "omnia-step2.exe").read_bytes(),
         "Verifica-Standby.exe": (DIST / "Verifica-Standby.exe").read_bytes(),
         "Prova-Richiesta-5.exe": (DIST / "Prova-Richiesta-5.exe").read_bytes(),
         "agent-desktop.exe": helper,
-        "LICENSE-agent-desktop.txt": fetch(LICENSE_URL, 64 << 10, LICENSE_SHA),
+        "LICENSE-agent-desktop.txt": verify(read(artifact / "LICENSE-agent-desktop.txt", 64 << 10).replace(b"\r\n", b"\n"), LICENSE_SHA),
         "LEGGIMI.txt": (ROOT / "cmd/verifica-standby/LEGGIMI.txt").read_bytes(),
     }
-    for name in ("omnia-step2.exe", "Verifica-Standby.exe", "agent-desktop.exe", "Prova-Richiesta-5.exe"):
-        check_pe(files[name], name, gui=name in {"Verifica-Standby.exe", "Prova-Richiesta-5.exe"})
+    notice = artifact / "NOTICE-agent-desktop.txt"
+    if notice.is_file():
+        files[notice.name] = read(notice, 64 << 10)
+    wrappers = {"Verifica-Standby.exe", "Prova-Richiesta-5.exe"}
+    for name in wrappers | {"omnia-step2.exe", "agent-desktop.exe"}:
+        check_pe(files[name], name, gui=name in wrappers)
+        if name in wrappers and helper_sha not in files[name]:
+            raise SystemExit(f"Helper digest missing from {name}")
     archive = DIST / f"omnia-step2-{version}-windows-amd64-demo.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:
         for name, data in sorted(files.items()):
@@ -70,6 +71,6 @@ def main(version):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python3 scripts/package-demo.py VERSION")
-    main(sys.argv[1])
+    if len(sys.argv) != 3:
+        raise SystemExit("Usage: python3 scripts/package-demo.py VERSION CHECKED_HELPER_DIRECTORY")
+    main(sys.argv[1], Path(sys.argv[2]))

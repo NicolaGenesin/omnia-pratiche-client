@@ -14,31 +14,15 @@ import (
 type demoDesk struct {
 	path, home string
 	target     window
-	hwnd       uintptr
-	field      string
-	queue      demoQueue
-	lease      *demoEnvelope
-	permit     time.Time
-}
 
-func activeHWND() uintptr {
-	hwnd, _, _ := getForegroundWindow.Call()
-	return hwnd
+	field  string
+	queue  demoQueue
+	lease  *demoEnvelope
+	permit time.Time
 }
 
 func (d demoDesk) sameTarget() error {
-	if d.hwnd == 0 || activeHWND() != d.hwnd {
-		return errors.New("foreground changed")
-	}
-	list, err := browse(d.path, d.home)
-	if err != nil {
-		return err
-	}
-	w, ok := target(list)
-	if !ok || !demoWindow(w) || w != d.target || activeHWND() != d.hwnd {
-		return errors.New("target changed")
-	}
-	return nil
+	return currentTarget(d.path, d.home, d.target)
 }
 
 func (d demoDesk) Snapshot() (snap, error) {
@@ -53,9 +37,7 @@ func (d demoDesk) Snapshot() (snap, error) {
 }
 
 func (d demoDesk) Read(ref string) (string, error) {
-	if activeHWND() != d.hwnd {
-		return "", errors.New("foreground changed")
-	}
+
 	var out struct {
 		Ref      string  `json:"ref"`
 		Property string  `json:"property"`
@@ -64,7 +46,7 @@ func (d demoDesk) Read(ref string) (string, error) {
 	if err := observe(d.path, d.home, &out, "get", ref, "--property", "value"); err != nil {
 		return "", err
 	}
-	if out.Ref != ref || out.Property != "value" || out.Value == nil || activeHWND() != d.hwnd {
+	if out.Ref != ref || out.Property != "value" || out.Value == nil || d.sameTarget() != nil {
 		return "", errors.New("value unproven")
 	}
 	return *out.Value, nil
@@ -95,8 +77,8 @@ func (d demoDesk) Write(_, value string) error {
 	if err != nil || current != "" {
 		return errors.New("field is no longer known empty")
 	}
-	if activeHWND() != d.hwnd || !time.Now().Add(20*time.Second).Before(d.permit) {
-		return errors.New("foreground changed")
+	if !time.Now().Add(20 * time.Second).Before(d.permit) {
+		return errors.New("write permit expired")
 	}
 	var out any
 	return observeInput(d.path, d.home, strings.NewReader(value), &out, "set-value", field.ref, "--stdin", "--timeout-ms", "3000")
@@ -126,7 +108,7 @@ func runDemo() string {
 		return "Nessuna modifica: cartella temporanea non disponibile."
 	}
 	defer os.RemoveAll(home)
-	if message("Ascolto della coda Omnia · Richiesta #5\n\nSolo nell'ambiente DEMO di Buffetti, su Passaggio di proprietà aperto in Standby. Verrà tentato solo il campo indicato in dashboard, se è vuoto. Nessun salvataggio o invio.\n\nDopo Sì, usa Avvia prova reale nella dashboard (Richiesta #5 → Pratica), poi porta in primo piano la bozza. Il programma attende il comando dalla dashboard.", 0x124) != 6 {
+	if message("Ascolto della coda Omnia · Richiesta #5\n\nSolo nell'ambiente DEMO di Buffetti, su Passaggio di proprietà aperto in Standby. Verrà tentato solo il campo indicato in dashboard, se è vuoto. Nessun salvataggio o invio.\n\nDopo Sì, usa Avvia prova reale nella dashboard (Richiesta #5 → Pratica). La bozza può restare dietro alle altre finestre, ma non ridotta a icona. Non cambiare la bozza durante la prova.", 0x124) != 6 {
 		return ""
 	}
 	q := demoQueue{endpoint: demoEndpoint, bearer: token, client: demoHTTP()}
@@ -157,7 +139,7 @@ func runDemo() string {
 					reason = why
 				}
 				if time.Now().After(activeUntil) {
-					return "Job non ritirato. " + reason + ". Porta davanti la bozza e riapri il programma mentre la prova risulta avviata."
+					return "Job non ritirato: " + reason + ". Nessuna modifica. Prima di riprovare, usa Resetta prova reale in dashboard."
 				}
 			case "leased", "writing":
 				return "Nessuna nuova modifica: la prova è già in lavorazione."
@@ -171,13 +153,15 @@ func runDemo() string {
 }
 
 func readyDesk(path, home string, q demoQueue, expectedField string) (*demoDesk, string) {
-	hwnd := activeHWND()
 	list, err := browse(path, home)
-	w, ok := target(list)
-	if err != nil || !ok || !demoWindow(w) || hwnd == 0 || activeHWND() != hwnd {
-		return nil, "Buffetti non identificato in primo piano"
+	if err != nil {
+		return nil, "elenco finestre di agent-desktop non disponibile nella sessione Windows"
 	}
-	d := &demoDesk{path: path, home: home, target: w, hwnd: hwnd, queue: q, field: expectedField}
+	w, reason := target(list)
+	if reason != "" {
+		return nil, reason
+	}
+	d := &demoDesk{path: path, home: home, target: w, queue: q, field: expectedField}
 	s, err := d.Snapshot()
 	if err != nil {
 		return nil, "lettura della bozza di Buffetti non riuscita"

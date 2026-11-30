@@ -5,13 +5,13 @@ import "testing"
 // The pinned list-windows command serializes Vec<WindowInfo> directly, not
 // an object containing a windows property. This guards the v0.2.5 regression.
 func TestListWindowsEnvelope(t *testing.T) {
-	const good = `{"ok":true,"command":"list-windows","data":[{"id":"w-42","pid":7,"process_instance":"fixture-7","title":"Nuova immatricolazione","app_name":"Buffetti Pratica","is_focused":true,"accessible":true}]}`
+	const good = `{"ok":true,"command":"list-windows","data":[{"id":"w-77","pid":2,"title":"Buffetti Pratica - Dashboard","app_name":"msedge.exe","is_focused":true,"accessible":true,"visible":true,"minimized":false},{"id":"w-42","pid":7,"process_instance":"fixture-7","title":"Nuova immatricolazione","app_name":"Pratica.exe","is_focused":false,"accessible":true,"visible":true,"minimized":false}]}`
 	var list []window
 	if err := decodeResponse([]byte(good), "list-windows", &list); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := target(list); !ok || got.ID != "w-42" || got.PID != 7 || got.Instance != "fixture-7" {
-		t.Fatalf("target=(%+v, %t)", got, ok)
+	if got, reason := target(list); reason != "" || got.ID != "w-42" || got.PID != 7 || got.Instance != "fixture-7" || got.Focused {
+		t.Fatalf("target=(%+v, %q)", got, reason)
 	}
 	for _, s := range []string{
 		`{"ok":true,"command":"list-windows","data":{"windows":[]}}`,
@@ -29,26 +29,56 @@ func TestListWindowsEnvelope(t *testing.T) {
 	}
 }
 
+func boolPtr(value bool) *bool { return &value }
+
+func targetFixture() window {
+	return window{ID: "w-42", PID: 7, Instance: "fixture", Title: "Nuova immatricolazione", App: "Pratica.exe", Accessible: true, Visible: boolPtr(true), Minimized: boolPtr(false)}
+}
+
 func TestTargetFailsClosed(t *testing.T) {
-	w := window{ID: "w-42", PID: 7, Instance: "fixture", Title: "Nuova immatricolazione", App: "Buffetti Pratica", Focused: true, Accessible: true}
+	w := targetFixture()
 	other := w
 	other.ID = "w-43"
 	unrelated := w
-	unrelated.Title = "Editor"
-	unrelated.App = "Notepad"
-	background := w
-	background.Focused = false
+	unrelated.Title = "Buffetti Pratica - Passaggio di proprietà"
+	unrelated.App = "msedge.exe"
 	inaccessible := w
 	inaccessible.Accessible = false
+	minimized := w
+	minimized.Minimized = boolPtr(true)
+	unknown := w
+	unknown.Minimized = nil
+	noInstance := w
+	noInstance.Instance = ""
 	malformed := w
 	malformed.ID = "w-042"
 	for name, list := range map[string][]window{
-		"ambiguous": {w, other}, "unrelated": {unrelated}, "background": {background}, "inaccessible": {inaccessible}, "malformed": {malformed},
+		"ambiguous": {w, other}, "unrelated": {unrelated}, "minimized": {minimized},
+		"ambiguous with minimized": {w, minimized}, "inaccessible": {inaccessible},
+		"malformed": {malformed}, "unknown": {unknown}, "no instance": {noInstance},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, ok := target(list); ok {
+			if _, reason := target(list); reason == "" {
 				t.Fatal("unexpected target")
 			}
 		})
+	}
+}
+
+func TestWindowIdentityIgnoresFocusNotReplacements(t *testing.T) {
+	w, current := targetFixture(), targetFixture()
+	current.Focused = true
+	if !sameWindow(w, current) || !sameWindow(current, w) {
+		t.Fatal("focus change invalidated stable target")
+	}
+	for _, change := range []func(*window){
+		func(w *window) { w.ID = "w-43" }, func(w *window) { w.PID++ }, func(w *window) { w.Instance = "new" },
+		func(w *window) { w.Title = "other" }, func(w *window) { w.App = "Dylog Pratica" }, func(w *window) { w.Visible = boolPtr(false) },
+	} {
+		next := current
+		change(&next)
+		if sameWindow(w, next) {
+			t.Fatal("changed window accepted")
+		}
 	}
 }

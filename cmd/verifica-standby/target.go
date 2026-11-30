@@ -16,6 +16,8 @@ type window struct {
 	Instance   string `json:"process_instance"`
 	Focused    bool   `json:"is_focused"`
 	Accessible bool   `json:"accessible"`
+	Visible    *bool  `json:"visible"`
+	Minimized  *bool  `json:"minimized"`
 	Title      string `json:"title"`
 	App        string `json:"app_name"`
 }
@@ -42,26 +44,55 @@ type snap struct {
 	Window           window `json:"window"`
 }
 
-func candidate(w window) bool {
-	for _, label := range []string{w.Title, w.App} {
-		n := strings.ToLower(label)
-		if strings.Contains(n, "buffetti") || strings.Contains(n, "dylog") || strings.Contains(n, "pratica") || strings.Contains(n, "immatricolazion") {
-			return true
-		}
+// app_name in the pinned Windows inventory is the process image name. A
+// browser tab or document whose title contains “Buffetti Pratica” is not it.
+func praticaImage(app string) bool {
+	app = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(app)), ".exe")
+	switch strings.Join(strings.FieldsFunc(app, func(r rune) bool { return r == ' ' || r == '-' || r == '_' }), "") {
+	case "pratica", "buffettipratica", "praticabuffetti", "dylogpratica", "praticadylog":
+		return true
 	}
 	return false
 }
 
-func target(list []window) (window, bool) {
+func targetIdentity(w window) bool {
+	return w.PID != 0 && w.Instance != "" && hwndID.MatchString(w.ID) && praticaImage(w.App)
+}
+
+func usableWindow(w window) bool {
+	return w.Accessible && w.Visible != nil && *w.Visible && w.Minimized != nil && !*w.Minimized
+}
+
+const (
+	praticaMissing     = "nessuna finestra di Buffetti Pratica riconosciuta nella sessione Windows"
+	praticaAmbiguous   = "più finestre di Buffetti Pratica aperte; lascia aperta solo la bozza DEMO"
+	praticaUnavailable = "finestra di Buffetti ridotta a icona, nascosta o non accessibile; lasciala aperta anche dietro alle altre finestre"
+)
+
+func target(list []window) (window, string) {
 	var found window
 	for _, w := range list {
-		if !w.Focused || !w.Accessible || w.PID == 0 || !hwndID.MatchString(w.ID) || !candidate(w) {
+		if !praticaImage(w.App) {
 			continue
 		}
 		if found.ID != "" {
-			return window{}, false
+			return window{}, praticaAmbiguous
+		}
+		if !targetIdentity(w) {
+			return window{}, praticaUnavailable
 		}
 		found = w
 	}
-	return found, found.ID != ""
+	if found.ID == "" {
+		return window{}, praticaMissing
+	}
+	if !usableWindow(found) {
+		return window{}, praticaUnavailable
+	}
+	return found, ""
+}
+
+func sameWindow(a, b window) bool {
+	return targetIdentity(a) && targetIdentity(b) && usableWindow(a) && usableWindow(b) &&
+		a.ID == b.ID && a.PID == b.PID && a.Instance == b.Instance && a.Title == b.Title && a.App == b.App
 }

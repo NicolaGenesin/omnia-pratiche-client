@@ -1,0 +1,42 @@
+diff --git a/crates/windows/src/tree/automation.rs b/crates/windows/src/tree/automation.rs
+--- a/crates/windows/src/tree/automation.rs
++++ b/crates/windows/src/tree/automation.rs
+@@ -197,6 +197,14 @@ mod imp {
+             client
+                 .SetTransactionTimeout(super::TRANSACTION_TIMEOUT_MS)
+                 .map_err(|error| unbounded_client_error(error.code().0))?;
++            // Windows otherwise activates background windows before semantic
++            // control-pattern actions. Backport the change from upstream #613.
++            client.SetAutoSetFocus(false).map_err(|error| {
++                uia_failure_error(
++                    UiaFailure::Hresult(error.code().0),
++                    "disable automatic UI Automation focus changes",
++                )
++            })?;
+         }
+         let automation: IUIAutomation = client.into();
+         Ok(UIAutomation::from(automation))
+diff --git a/crates/windows/src/tree/automation_tests.rs b/crates/windows/src/tree/automation_tests.rs
+--- a/crates/windows/src/tree/automation_tests.rs
++++ b/crates/windows/src/tree/automation_tests.rs
+@@ -158,6 +158,20 @@ mod windows_only {
+         );
+     }
+ 
++    #[test]
++    fn demo_client_does_not_auto_focus() {
++        use windows::Win32::UI::Accessibility::{IUIAutomation, IUIAutomation2};
++        use windows::core::Interface;
++
++        bootstrap();
++        let automation = automation_client().expect("bounded UIA client");
++        let base: &IUIAutomation = automation.as_ref();
++        let configured: IUIAutomation2 = base.cast().expect("UIA v2");
++        assert!(!unsafe { configured.AutoSetFocus() }
++            .expect("UIA focus setting")
++            .as_bool());
++    }
++
+     #[test]
+     fn a_hresult_error_splits_onto_the_result_branch() {
+         let error = UiaError::from(windows::core::HRESULT(E_ACCESSDENIED_HRESULT));
