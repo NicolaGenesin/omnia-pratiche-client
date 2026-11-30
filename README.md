@@ -52,6 +52,8 @@ Il cursore **Intervallo di polling** va da 0,5 a 30 secondi a passi di 0,5. Salv
 
 Se una prova si ferma a `snapshot_failed`, non riavviarla alla cieca. Ferma il worker, lascia aperta la bozza DEMO, esegui `.\omnia-step2.exe -gui` dalla cartella estratta e premi **Verifica Pratica (sola lettura)**. La verifica locale legge la struttura UIA delle finestre Pratica senza focalizzarle, non chiede il valore del VIN e non accoda né scrive nulla. Nel terminale stampa una sola riga `pratica_probe` con conteggio e codici per finestra, senza dati o titoli. Condividi solo quella riga.
 
+Da v0.2.17, per `identity_unproven` o un albero incompleto, `/completa=` riporta l'esito di una seconda lettura della stessa finestra con il budget completo. Se neppure questa conferma l'identità, il worker continua a bloccare la scrittura. Non trattare la diagnostica come conferma di un VIN vuoto o di una compilazione riuscita.
+
 ## Sviluppo e rilascio
 
 Solo Go standard library. Con Go 1.27.4 e Python 3:

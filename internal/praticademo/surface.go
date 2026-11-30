@@ -113,9 +113,34 @@ func (d *draft) sameInventory(ctx context.Context) bool {
 	return p == "" && sameCandidates(d.windows, live)
 }
 
-func (d *draft) snapshotWindow(ctx context.Context, w window, millis string) (snap, Phase) {
+const (
+	quickSnapshotMS  = "3000"
+	targetSnapshotMS = "10000"
+	fullSnapshotMS   = "12000"
+	// This matches WHOLE_WINDOW_DEPTH in the pinned agent-desktop source.
+	// It gives the complete walk the whole deadline with no shallow fallback.
+	fullWindowDepth = "50"
+)
+
+func (d desktop) readSnapshot(ctx context.Context, w window, millis, depth string) (snap, error) {
 	var s snap
-	if _, err := d.command(ctx, nil, &s, nil, "snapshot", "--window-id", w.ID, "--timeout-ms", millis); err != nil {
+	args := []string{"snapshot", "--window-id", w.ID, "--timeout-ms", millis}
+	if depth != "" {
+		args = append(args, "--max-depth", depth)
+	}
+	_, err := d.command(ctx, nil, &s, nil, args...)
+	return s, err
+}
+
+func (d *draft) snapshotWindow(ctx context.Context, w window, millis string) (snap, Phase) {
+	s, err := d.readSnapshot(ctx, w, millis, "")
+	if needsCompleteRead(snapshotStatus(s, w, err)) {
+		if !d.sameInventory(ctx) || ctx.Err() != nil {
+			return snap{}, WindowUnavailable
+		}
+		s, err = d.readSnapshot(ctx, w, fullSnapshotMS, fullWindowDepth)
+	}
+	if err != nil || ctx.Err() != nil {
 		return snap{}, SnapshotFailed
 	}
 	return s, ""
@@ -129,7 +154,7 @@ func (d *draft) uniqueForm(ctx context.Context) (window, Phase) {
 		if d.target.ID == w.ID {
 			continue // Re-snapshot the intended target last for its fresh ref.
 		}
-		s, phase := d.snapshotWindow(ctx, w, "3000")
+		s, phase := d.snapshotWindow(ctx, w, quickSnapshotMS)
 		if phase != "" {
 			return window{}, phase
 		}
@@ -161,7 +186,7 @@ func (d *draft) readVIN(ctx context.Context) (snap, demoField, string, Phase) {
 	if p != "" {
 		return snap{}, demoField{}, "", p
 	}
-	s, p := d.snapshotWindow(ctx, w, "10000")
+	s, p := d.snapshotWindow(ctx, w, targetSnapshotMS)
 	if p != "" {
 		return snap{}, demoField{}, "", p
 	}

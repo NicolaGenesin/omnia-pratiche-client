@@ -128,7 +128,7 @@ func (g *releaseWindow) startPraticaProbe() {
 		g.prompt("Verifica Pratica: session_unavailable. Lascia Windows sbloccato.", 0x30)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	if timer, _, _ := setTimer.Call(g.window, probeTimerID, 150, 0); timer == 0 {
 		cancel()
 		g.prompt("Verifica Pratica: impossibile avviare il controllo locale.", 0x30)

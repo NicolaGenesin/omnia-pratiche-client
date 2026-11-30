@@ -10,7 +10,7 @@ import (
 
 const (
 	praticaPreflight = 75 * time.Second
-	praticaProbeTime = 30 * time.Second
+	praticaProbeTime = 50 * time.Second
 	praticaWriteTime = 5 * time.Second
 )
 

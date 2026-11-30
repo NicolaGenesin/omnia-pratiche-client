@@ -26,23 +26,18 @@ func TestProbeReportsOnlyClosedCodesAndDoesNotReadValues(t *testing.T) {
 				return true, helperFailure([]byte(`{"ok":false,"command":"snapshot","error":{"code":"PERM_DENIED","message":"Confidential window title","details":{"value":"synthetic-private-VIN"}}}`), "snapshot")
 			}
 			copy := s
-			switch {
-			case args[4] == "3000":
-				return true, helperFailure([]byte(`{"ok":false,"command":"snapshot","error":{"code":"TIMEOUT"}}`), "snapshot")
-			case len(args) == 5:
-				copy.Truncated = true
-			}
+			copy.IdentityUnproven = len(args) == 5
 			*out.(*snap) = copy
 		default:
 			t.Fatal("non-observation command invoked")
 		}
 		return true, nil
 	}}
-	const want = "finestre=2 | F1=TIMEOUT/tempo=tree_incomplete/profondita=maschera_standby_vin_visibili | F2=PERM_DENIED"
+	const want = "finestre=2 | F1=identity_unproven/completa=maschera_standby_vin_visibili | F2=PERM_DENIED"
 	if got := diagnose(context.Background(), d); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if wantOps := []string{"list-windows", "snapshot --window-id w-42 --timeout-ms 3000", "snapshot --window-id w-42 --timeout-ms 10000", "snapshot --window-id w-42 --timeout-ms 10000 --max-depth 24", "snapshot --window-id w-43 --timeout-ms 3000", "list-windows"}; !reflect.DeepEqual(operations, wantOps) {
+	if wantOps := []string{"list-windows", "snapshot --window-id w-42 --timeout-ms 3000", "list-windows", "snapshot --window-id w-42 --timeout-ms 12000 --max-depth 50", "snapshot --window-id w-43 --timeout-ms 3000", "list-windows"}; !reflect.DeepEqual(operations, wantOps) {
 		t.Fatalf("unexpected calls: %v", operations)
 	}
 }

@@ -50,8 +50,11 @@ func TestMultiplePrautoWindows(t *testing.T) {
 					}
 					*out.(*[]window) = all
 				case "snapshot":
-					if input != nil || permit != nil || len(args) != 5 || args[1] != "--window-id" || args[3] != "--timeout-ms" {
+					if input != nil || permit != nil || (len(args) != 5 && len(args) != 7) || args[1] != "--window-id" || args[3] != "--timeout-ms" {
 						t.Fatal("snapshot not scoped to a window")
+					}
+					if len(args) == 7 && (args[4] != "12000" || args[5] != "--max-depth" || args[6] != "50") {
+						t.Fatal("unexpected complete read parameters")
 					}
 					snaps++
 					id := fmt.Sprintf("snap-%d", snaps)

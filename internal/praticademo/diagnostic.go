@@ -73,24 +73,21 @@ func diagnose(ctx context.Context, d desktop) string {
 			result = append(result, "probe_deadline")
 			break
 		}
-		timeout := "10000"
+		timeout := targetSnapshotMS
 		if len(windows) > 1 {
-			timeout = "3000"
+			timeout = quickSnapshotMS
 		}
-		base := observeForm(ctx, d, w, timeout, "")
+		s, err := d.readSnapshot(ctx, w, timeout, "")
+		base := snapshotStatus(s, w, err)
 		line := fmt.Sprintf("F%d=%s", i+1, base)
-		switch base {
-		case "TIMEOUT", "APP_UNRESPONSIVE", "tree_incomplete", "subtree_cut":
-			// Change one variable at a time; it tells us whether traversal
-			// depth, the time budget, or neither is sufficient.
-			if timeout == "3000" {
-				longer := observeForm(ctx, d, w, "10000", "")
-				line += "/tempo=" + longer
-				base = longer
+		if needsCompleteRead(base) && ctx.Err() == nil {
+			live, p := d.liveCandidates(ctx)
+			if p != "" || !sameCandidates(windows, live) || ctx.Err() != nil {
+				result = append(result, line, "inventario_non_confermato")
+				return strings.Join(result, " | ")
 			}
-			if base == "tree_incomplete" || base == "subtree_cut" {
-				line += "/profondita=" + observeForm(ctx, d, w, "10000", "24")
-			}
+			s, err = d.readSnapshot(ctx, w, fullSnapshotMS, fullWindowDepth)
+			line += "/completa=" + snapshotStatus(s, w, err)
 		}
 		result = append(result, line)
 	}
@@ -101,12 +98,22 @@ func diagnose(ctx context.Context, d desktop) string {
 	return strings.Join(result, " | ")
 }
 
+func needsCompleteRead(code string) bool {
+	switch code {
+	case "identity_unproven", "tree_incomplete", "subtree_cut", "TIMEOUT":
+		return true
+	default:
+		return false
+	}
+}
+
 func observationOnly(run helperCommand) helperCommand {
 	return func(ctx context.Context, input io.Reader, out any, permit func() bool, args ...string) (bool, error) {
 		list := len(args) == 1 && args[0] == "list-windows"
 		snapshot := (len(args) == 5 || len(args) == 7) && args[0] == "snapshot" && args[1] == "--window-id" &&
-			hwndID.MatchString(args[2]) && args[3] == "--timeout-ms" && (args[4] == "3000" || args[4] == "10000") &&
-			(len(args) == 5 || args[5] == "--max-depth" && args[6] == "24")
+			hwndID.MatchString(args[2]) && args[3] == "--timeout-ms" &&
+			(len(args) == 5 && (args[4] == quickSnapshotMS || args[4] == targetSnapshotMS) ||
+				len(args) == 7 && args[4] == fullSnapshotMS && args[5] == "--max-depth" && args[6] == fullWindowDepth)
 		if input != nil || permit != nil || !(list || snapshot) {
 			return false, diagnosticCode("probe_command_blocked")
 		}
@@ -114,25 +121,17 @@ func observationOnly(run helperCommand) helperCommand {
 	}
 }
 
-func observeForm(ctx context.Context, d desktop, w window, millis, depth string) string {
-	if ctx.Err() != nil {
-		return "probe_deadline"
-	}
-	args := []string{"snapshot", "--window-id", w.ID, "--timeout-ms", millis}
-	if depth != "" {
-		args = append(args, "--max-depth", depth)
-	}
-	var s snap
-	if _, err := d.command(ctx, nil, &s, nil, args...); err != nil {
+func snapshotStatus(s snap, w window, err error) string {
+	if err != nil {
 		return safeFailure(err)
 	}
 	switch {
-	case s.IdentityUnproven:
-		return "identity_unproven"
 	case s.Window.ID != w.ID || s.Window.Title != w.Title:
 		return "window_mismatch"
 	case !snapshotRE.MatchString(s.SnapshotID):
 		return "snapshot_ref_invalid"
+	case s.IdentityUnproven:
+		return "identity_unproven"
 	case !s.Complete || s.Truncated:
 		return "tree_incomplete"
 	case s.Tree.Role == "":
