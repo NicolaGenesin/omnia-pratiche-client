@@ -75,7 +75,7 @@ func (q demoQueue) claim() (*demoEnvelope, demoJob, error) {
 	var reply struct {
 		Demo json.RawMessage `json:"demo"`
 	}
-	if err := q.post(demoMessage{Action: "demo_claim"}, &reply); err != nil {
+	if err := q.post(demoMessage{Action: "demo_claim_v2"}, &reply); err != nil {
 		return nil, demoJob{}, err
 	}
 	if string(reply.Demo) == "null" {
@@ -93,22 +93,26 @@ func (q demoQueue) claim() (*demoEnvelope, demoJob, error) {
 	return &lease, job, nil
 }
 
-func (q demoQueue) listen() (string, error) {
+func (q demoQueue) listen() (string, string, error) {
 	var reply struct {
 		OK    bool   `json:"ok"`
 		State string `json:"state"`
+		Field string `json:"field"`
 	}
-	if err := q.post(demoMessage{Action: "demo_listen"}, &reply); err != nil {
-		return "", err
+	if err := q.post(demoMessage{Action: "demo_listen_v2"}, &reply); err != nil {
+		return "", "", err
 	}
 	if !reply.OK {
-		return "", errors.New("demo_listener_unacknowledged")
+		return "", "", errors.New("demo_listener_unacknowledged")
+	}
+	if reply.State != "none" && reply.Field != "vin" && reply.Field != "brand" {
+		return "", "", errors.New("demo_field_invalid")
 	}
 	switch reply.State {
 	case "none", "prepared", "queued", "leased", "writing", "verified", "no_change", "uncertain", "expired":
-		return reply.State, nil
+		return reply.State, reply.Field, nil
 	default:
-		return "", errors.New("demo_state_invalid")
+		return "", "", errors.New("demo_state_invalid")
 	}
 }
 

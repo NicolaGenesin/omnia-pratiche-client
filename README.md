@@ -31,7 +31,7 @@ The companion is standalone for monitoring and synthetic work without UIA. The n
 
 ### Avviare la compilazione demo dalla dashboard (v0.2.8+)
 
-Su `pc-demo` estrai lo ZIP demo e apri **`Prova-Richiesta-5.exe`** per metterlo in ascolto nella sessione Windows interattiva. Nella dashboard vai a **Richiesta #5 → Pratica → Avvia prova reale**, poi porta davanti **Passaggio di proprietà** già aperto in demo, con **Standby** spuntato e **Marca** vuota. Il job è uno solo: scrive e rilegge Marca senza salvare o inviare. **Accoda per Pratica** è ancora la simulazione. L'ascolto non parte automaticamente con Windows.
+Su `pc-demo` estrai lo ZIP demo e apri **`Prova-Richiesta-5.exe`** per metterlo in ascolto nella sessione Windows interattiva. Nella dashboard vai a **Richiesta #5 → Pratica → Avvia prova reale**, poi porta davanti **Passaggio di proprietà** già aperto in demo, con **Standby** spuntato e il campo indicato in dashboard vuoto. Il job può scrivere e rileggere solo **Marca** oppure **Numero di telaio** (per il telaio serve v0.2.9 o successivo), senza salvare o inviare. **Accoda per Pratica** è ancora la simulazione. L'ascolto non parte automaticamente con Windows.
 
 ### Synthetic connectivity demo
 

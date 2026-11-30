@@ -13,8 +13,10 @@ import (
 const runMode = "demo-fill"
 
 const approvedSource = "certificato_conformita"
+const vinSource = "carta_circolazione"
 
 var brandRE = regexp.MustCompile(`^[\p{Latin}][\p{Latin} .&'-]{0,38}[\p{Latin}]$`)
+var vinRE = regexp.MustCompile(`^[A-HJ-NPR-Z0-9]{17}$`)
 var snapshotRE = regexp.MustCompile(`^[A-Za-z0-9_-]{3,64}$`)
 var localRefRE = regexp.MustCompile(`^e[1-9][0-9]{0,8}$`)
 
@@ -22,7 +24,28 @@ type demoJob struct {
 	Request int    `json:"request_id"`
 	Case    string `json:"case_type"`
 	Source  string `json:"source"`
-	Brand   string `json:"brand"`
+	Brand   string `json:"brand,omitempty"`
+	VIN     string `json:"vin,omitempty"`
+}
+
+func (j demoJob) field() string {
+	if j.VIN != "" {
+		return "vin"
+	}
+	return "brand"
+}
+func (j demoJob) sample() string {
+	if j.field() == "vin" {
+		return j.VIN
+	}
+	return j.Brand
+}
+
+func fieldLabel(field string) string {
+	if field == "vin" {
+		return "Numero di telaio"
+	}
+	return "Marca"
 }
 
 func readDemoJob(r io.Reader) (demoJob, error) {
@@ -33,10 +56,13 @@ func readDemoJob(r io.Reader) (demoJob, error) {
 	}
 	d := json.NewDecoder(strings.NewReader(string(b)))
 	d.DisallowUnknownFields()
-	if d.Decode(&j) != nil || d.Decode(new(any)) != io.EOF || j.Request != 5 || j.Case != "passaggio_proprieta" || j.Source != approvedSource || !brandRE.MatchString(j.Brand) {
+	if d.Decode(&j) != nil || d.Decode(new(any)) != io.EOF || j.Request != 5 || j.Case != "passaggio_proprieta" {
 		return demoJob{}, errors.New("invalid demo job")
 	}
-	return j, nil
+	if (j.Source == approvedSource && j.VIN == "" && brandRE.MatchString(j.Brand)) || (j.Source == vinSource && j.Brand == "" && vinRE.MatchString(j.VIN)) {
+		return j, nil
+	}
+	return demoJob{}, errors.New("invalid demo sample")
 }
 
 func normalized(s string) string {
@@ -47,6 +73,20 @@ func normalized(s string) string {
 func brandLabel(name string) bool {
 	switch normalized(name) {
 	case "marca", "marca veicolo", "marca del veicolo":
+		return true
+	}
+	return false
+}
+
+func matchesField(field, name string) bool {
+	if field == "brand" {
+		return brandLabel(name)
+	}
+	if field != "vin" {
+		return false
+	}
+	switch normalized(name) {
+	case "telaio", "numero telaio", "numero di telaio", "n. telaio", "n° telaio", "nº telaio", "vin", "telaio (vin)", "numero di telaio (vin)", "(e) telaio", "(e) numero di telaio", "e - numero di telaio", "(e) numero telaio":
 		return true
 	}
 	return false
@@ -78,7 +118,7 @@ func demoWindow(w window) bool {
 
 type demoField struct{ ref string }
 
-func onlyBrand(s snap, expected window) (demoField, string) {
+func onlyField(s snap, expected window, field string) (demoField, string) {
 	if s.IdentityUnproven || s.Window.ID != expected.ID || s.Window.Title != expected.Title || !snapshotRE.MatchString(s.SnapshotID) {
 		return demoField{}, "identità della finestra non confermata"
 	}
@@ -103,7 +143,7 @@ func onlyBrand(s snap, expected window) (demoField, string) {
 		if (n.Role == "checkbox" || n.Role == "switch") && normalized(n.Name) == "standby" {
 			standby = append(standby, n)
 		}
-		if n.Role == "textfield" && brandLabel(n.Name) {
+		if n.Role == "textfield" && matchesField(field, n.Name) {
 			fields = append(fields, n)
 		}
 		switch n.Role {
@@ -120,7 +160,7 @@ func onlyBrand(s snap, expected window) (demoField, string) {
 		return demoField{}, "Standby non verificato o maschera incompatibile"
 	}
 	if len(fields) != 1 || hasState(fields[0], "disabled", "unavailable", "readonly", "read-only", "protected", "secure", "password") {
-		return demoField{}, "nessun campo di testo Marca univoco e utilizzabile"
+		return demoField{}, "nessun campo di testo " + fieldLabel(field) + " univoco e utilizzabile"
 	}
 	prefix := "@" + s.SnapshotID + ":"
 	if !strings.HasPrefix(fields[0].Ref, prefix) || !localRefRE.MatchString(strings.TrimPrefix(fields[0].Ref, prefix)) {
@@ -143,6 +183,7 @@ func fillDemo(d demoIO, target window, j demoJob) string {
 }
 
 func fillDemoResult(d demoIO, target window, j demoJob) (string, string) {
+	field, label, value := j.field(), fieldLabel(j.field()), j.sample()
 	if !demoWindow(target) {
 		return "Nessuna modifica: Buffetti Pratica non identificato.", "no_change"
 	}
@@ -150,33 +191,36 @@ func fillDemoResult(d demoIO, target window, j demoJob) (string, string) {
 	if err != nil {
 		return "Nessuna modifica: lettura di Buffetti fallita.", "no_change"
 	}
-	f, reason := onlyBrand(s, target)
+	f, reason := onlyField(s, target, field)
 	if reason != "" {
 		return "Nessuna modifica: " + reason + ".", "no_change"
 	}
 	before, err := d.Read(f.ref)
 	if err != nil {
-		return "Nessuna modifica: non posso confermare che il campo Marca sia vuoto.", "no_change"
+		return "Nessuna modifica: non posso confermare che il campo " + label + " sia vuoto.", "no_change"
 	}
-	if before == j.Brand {
-		return "Marca già uguale al dato di prova della Richiesta #5. Nessuna scrittura eseguita.", "no_change"
+	if before == value {
+		return label + ": già uguale al dato di prova della Richiesta #5. Nessuna scrittura eseguita.", "no_change"
 	}
 	if before != "" {
-		return "Nessuna modifica: Marca contiene già un valore.", "no_change"
+		return "Nessuna modifica: " + label + " contiene già un valore.", "no_change"
 	}
 	if err := d.AllowWrite(); err != nil {
 		return "Nessuna modifica: bozza cambiata o autorizzazione dalla coda non confermata.", "no_change"
 	}
-	_ = d.Write(f.ref, j.Brand)
+	_ = d.Write(f.ref, value)
 	// A CLI error may follow delivery. Always read back with a new snapshot,
 	// but never retry the write or infer success from the helper's exit code.
 	s, err = d.Snapshot()
 	if err == nil {
-		if f, reason = onlyBrand(s, target); reason == "" {
-			if after, e := d.Read(f.ref); e == nil && after == j.Brand {
-				return "Richiesta #5: Marca scritta e riletta in Buffetti. Nessun salvataggio o invio eseguito dal client.", "verified"
+		if f, reason = onlyField(s, target, field); reason == "" {
+			if after, e := d.Read(f.ref); e == nil && after == value {
+				if field == "brand" {
+					return "Richiesta #5: Marca scritta e riletta in Buffetti. Nessun salvataggio o invio eseguito dal client.", "verified"
+				}
+				return "Richiesta #5: numero di telaio scritto e riletto in Buffetti. Nessun salvataggio o invio eseguito dal client.", "verified"
 			}
 		}
 	}
-	return "Richiesta #5: scrittura tentata ma non confermata. Controlla Marca e Standby nella bozza; non ripetere la prova e non salvare.", "uncertain"
+	return "Richiesta #5: scrittura tentata ma non confermata. Controlla " + label + " e Standby nella bozza; non ripetere la prova e non salvare.", "uncertain"
 }

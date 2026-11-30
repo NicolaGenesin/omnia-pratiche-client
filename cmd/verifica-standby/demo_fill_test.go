@@ -76,6 +76,36 @@ func TestDemoWritesOnceThenReadsNewRef(t *testing.T) {
 	}
 }
 
+func TestVINSampleOnlyWritesVIN(t *testing.T) {
+	const vin = "ZZZ00000000000000"
+	const raw = `{"request_id":5,"case_type":"passaggio_proprieta","source":"carta_circolazione","vin":"` + vin + `"}`
+	j, err := readDemoJob(strings.NewReader(raw))
+	if err != nil || j.field() != "vin" || j.sample() != vin {
+		t.Fatal("VIN sample invalid")
+	}
+	for _, bad := range []string{strings.Replace(raw, vin, "IZZZ0000000000000", 1), strings.Replace(raw, vin, strings.ToLower(vin), 1), strings.Replace(raw, "carta_circolazione", "certificato_conformita", 1), strings.TrimSuffix(raw, "}") + `,"brand":"Test"}`} {
+		if _, err := readDemoJob(strings.NewReader(bad)); err == nil {
+			t.Fatal("invalid sample accepted")
+		}
+	}
+	w, s := demoFixture()
+	_, after := demoFixture()
+	s.Tree.Children = append(s.Tree.Children, node{Role: "textfield", Name: "Numero di telaio", Ref: "@snap-1:e10"}, node{Role: "textfield", Name: "Targa", Ref: "@snap-1:e11"})
+	after.SnapshotID = "snap-2"
+	after.Tree.Children = append(after.Tree.Children, node{Role: "textfield", Name: "VIN", Ref: "@snap-2:e2"})
+	d := &demoFake{s: s, after: after, next: vin}
+	msg, outcome := fillDemoResult(d, w, j)
+	want := []string{"snapshot", "read:@snap-1:e10", "guard", "write:@snap-1:e10:" + vin, "snapshot", "read:@snap-2:e2"}
+	if outcome != "verified" || strings.Contains(msg, vin) || !reflect.DeepEqual(d.calls, want) {
+		t.Fatal("VIN field, readback, or privacy failed")
+	}
+	for _, label := range []string{"Targa", "Numero telaio sostituito", "Marca", "Telaio rimorchio"} {
+		if matchesField("vin", label) {
+			t.Fatal("unsafe field matched", label)
+		}
+	}
+}
+
 func TestDemoFailsBeforeAnyWrite(t *testing.T) {
 	for _, tc := range []struct {
 		label  string
